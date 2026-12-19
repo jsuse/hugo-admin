@@ -1,23 +1,15 @@
 # Agent 导入 API（机器客户端写入 Markdown）
 
-面向自动化客户端（agent、脚本）的 Markdown 投递通道：无需接入文件系统、
-无需浏览器会话，用 Bearer Token + JSON 即可把文章写入 Hugo 内容目录。
+面向自动化客户端（agent、脚本）的 Markdown 投递通道：无需接入文件系统，
+用 JSON 即可把文章写入 Hugo 内容目录。**需要已登录的管理会话**。
 
-## 前置配置
+## 鉴权
 
-机器鉴权 Token 有两个来源，**设置页优先**：
-
-1. **设置页（推荐）**：管理界面 → 设置 → 常规设置 → 「API 访问」→ 生成 Token。
-   明文仅生成时展示一次，可随时重新生成（旧 token 立即失效）或停用，无需重启服务。
-2. **环境变量 `API_TOKEN`**（也支持写入 `.env`）：适合 IaC/无头部署做引导；
-   设置页未配置 token 时回退到该值，两者都未配置则 Bearer 通道关闭，
-   所有请求仍走会话认证（行为与旧版一致）。
-
-- 配置后，携带 `Authorization: Bearer <API_TOKEN>` 的请求等价于已登录管理员，
-  可访问全部 `/api/*` 端点——请把 token 当作管理员凭据保管。
-- 校验使用常数时间比较，不暴露通道是否开启；怀疑泄露时在设置页重新生成即可。
-
-同一套 token 也用于内置的 MCP 服务端（`POST /api/mcp`），让 Claude Code 等 agent 搜索、读取文章并提交、推送改动，见 [MCP 接入](../MCP.md)。
+机器鉴权的 Bearer token 通道已移除（设置页「API 访问」卡片、
+`/api/settings/api-token*` 端点与环境变量 `API_TOKEN` 均已下线）。
+所有 `/api/*` 端点只接受浏览器登录后的会话 cookie，未登录一律 401，
+携带 `Authorization: Bearer ...` 头同样 401。自动化脚本需先调用
+`POST /api/auth/login` 并在后续请求中复用返回的 `session` cookie。
 
 ## 导入文章：POST /api/article/import
 
@@ -27,8 +19,13 @@
 ### 请求
 
 ```bash
-curl -X POST https://<host>/api/article/import \
-  -H "Authorization: Bearer $API_TOKEN" \
+# 1. 登录，保存会话 cookie
+curl -c cookies.txt -X POST https://<host>/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "<管理员>", "password": "<密码>"}'
+
+# 2. 带 cookie 导入
+curl -b cookies.txt -X POST https://<host>/api/article/import \
   -H "Content-Type: application/json" \
   -d '{
     "filename": "my-note.md",
@@ -47,7 +44,7 @@ curl -X POST https://<host>/api/article/import \
 | `generate_cover` | bool | `false` | AI 生成封面（需要 `OPENROUTER_API_KEY`，后台异步，SSE 事件 `article_import.*`） |
 
 > JSON 模式的 AI 开关默认**关闭**——与浏览器 multipart 模式（默认开启）不同，
-> 让 agent 集成行为可预测、无隐性外部依赖。
+> 让自动化集成行为可预测、无隐性外部依赖。
 
 ### 响应
 
@@ -76,14 +73,12 @@ curl -X POST https://<host>/api/article/import \
 
 ```bash
 # 1. 读当前内容与 mtime
-curl -X POST https://<host>/api/file/read-with-frontmatter \
-  -H "Authorization: Bearer $API_TOKEN" \
+curl -b cookies.txt -X POST https://<host>/api/file/read-with-frontmatter \
   -H "Content-Type: application/json" \
   -d '{"path": "post/2026-10-23-my-note/index.md"}'
 
 # 2. 带 expected_mtime 保存（乐观锁；冲突返回 409 与远端内容）
-curl -X POST https://<host>/api/file/save \
-  -H "Authorization: Bearer $API_TOKEN" \
+curl -b cookies.txt -X POST https://<host>/api/file/save \
   -H "Content-Type: application/json" \
   -d '{"path": "post/2026-10-23-my-note/index.md", "content": "……", "expected_mtime": 1730000000}'
 ```
@@ -94,9 +89,10 @@ curl -X POST https://<host>/api/file/save \
 import requests
 
 BASE = "https://hugo-admin.example.com"
-HDRS = {"Authorization": "Bearer <API_TOKEN>"}
+s = requests.Session()
+s.post(f"{BASE}/api/auth/login", json={"username": "<管理员>", "password": "<密码>"})
 
-r = requests.post(f"{BASE}/api/article/import", headers=HDRS, json={
+r = s.post(f"{BASE}/api/article/import", json={
     "content": md_text,          # agent 生成的 Markdown
     "title": "每周汇总",
     "draft": True,               # 人工审核后再发布
@@ -106,10 +102,7 @@ path = r.json()["path"]          # 后续可用 /api/file/save 更新
 
 ## 安全注意事项
 
-- Bearer token 与管理员会话等权，仅建议在可信内网/部署边界内使用；
+- 会话 cookie 与管理员等权，仅建议在可信内网/部署边界内使用；
   公网部署务必走 HTTPS。
-- token 的日常管理（生成/轮换/停用）都在设置页「API 访问」卡片完成，
-  立即生效；API 端点仅三个：
-  - `GET /api/settings/api-token` —— 脱敏形态与来源
-  - `POST /api/settings/api-token/regenerate` —— 生成新 token（响应含一次明文）
-  - `DELETE /api/settings/api-token` —— 停用（回退环境变量或关闭）
+- 会话有效期 31 天，退出登录或修改密码后旧 cookie 在到期前仍可能有效；
+  自动化用完请调用 `POST /api/auth/logout` 并丢弃 cookie。

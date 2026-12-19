@@ -76,12 +76,12 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `PORT` | `5050` | HTTP 监听端口 |
+| `BIND_ADDRESS` | `127.0.0.1` | HTTP 监听地址，默认只绑回环；容器端口映射或需局域网访问时设为 `0.0.0.0` |
 | `SECRET_KEY` | 开发默认值 | 会话签名密钥（语义同 v2） |
 | `AUTH_STORE` | `data/auth.json` | 凭据文件（兼容 werkzeug 哈希） |
 | `HUGO_ROOT` | 当前目录 | Hugo 站点根目录 |
 | `CONTENT_DIR` | `<HUGO_ROOT>/content` | 内容目录 |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `admin` | 首次启动引导账户 |
-| `API_TOKEN` | 空 | 机器客户端的 Bearer 鉴权（管理 API 与 `/api/mcp` MCP 端点共用），留空关闭 |
 | `HUGO_SERVER_BASE_URL` | `http://0.0.0.0:1313` | Hugo 预览服务对外地址 |
 | `ADMIN_UI_DIR` | `admin-ui` | 前端构建产物目录 |
 | `HUGO_PRE_START_CMD` | 空 | 启动 Hugo 服务器前在 `HUGO_ROOT` 下经平台 shell 执行的钩子命令（如翻译同步），输出写入服务器日志，失败则中止启动；Windows `cmd /C` 下不要给整条命令加外层引号 |
@@ -91,27 +91,6 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | `OPENROUTER_API_KEY` | — | 封面图生成 |
 
 环境变量也可写入仓库根 `.env`（`.env.example` 为模板，已 gitignore，不会误提交）。
-
-## MCP 服务端
-
-hugo-admin 内置 MCP（Model Context Protocol）服务端，Claude Code 这类 agent 可以直接操作博客：
-搜索和读取文章、查看 git 改动、起草提交信息并提交。
-
-- **端点**：`POST /api/mcp`（Streamable HTTP，无状态）
-- **鉴权**：与管理 API 同一套——`Authorization: Bearer <API token>`（设置 → 常规设置 → 「API 访问」生成，或配置 `API_TOKEN`），或浏览器登录态
-- **工具**：`search_posts`、`read_post`、`git_status`、`git_log`、`git_diff`、`git_commit`（暂存并提交，不推送）、`git_push`（推送，通常会触发站点部署）；
-  另有 `git_commit_message` prompt，按当前改动起草提交信息
-
-```bash
-claude mcp add --transport http hugo-admin http://127.0.0.1:5050/api/mcp \
-  --header "Authorization: Bearer <你的 token>"
-```
-
-之后在 Claude Code 里，比如改完一篇文章后：
-
-> 用 hugo-admin 看一下当前改动，按仓库以往的提交信息风格写一条提交信息并提交，不要推送。
-
-其他客户端的接法、工具细节与安全边界见 [docs/MCP.md](docs/MCP.md)。
 
 ## v2 → v3 迁移
 

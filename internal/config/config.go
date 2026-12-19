@@ -10,13 +10,15 @@ import (
 
 type Config struct {
 	Port          string // PORT，默认 5050（同 Python app.py）
+	// BindAddress 是 HTTP 监听地址（BIND_ADDRESS），默认只绑回环；
+	// 容器端口映射等场景需显式设为 0.0.0.0。
+	BindAddress   string
 	SecretKey     string // SECRET_KEY，默认值同 config.py 开发配置
 	AuthStorePath string // 凭据文件，默认 data/auth.json
 	AdminUIDir    string // 前端构建产物目录，默认 admin-ui
 	ContentDir    string // Hugo 内容目录，默认 <root>/content
 	HugoRoot      string // Hugo 项目根（git 仓库），默认 <root>
 	Version       string // 从 __version__.py 读取，读不到则回退
-	APIToken      string // API_TOKEN，机器客户端 Bearer 鉴权；空 = 关闭 token 登录
 }
 
 // Load 依序加载 .env 与环境变量；root 为仓库根目录（解析相对路径用）。
@@ -28,13 +30,13 @@ func Load(root string) *Config {
 
 	c := &Config{
 		Port:          envOr("PORT", "5050"),
+		BindAddress:   envOr("BIND_ADDRESS", "127.0.0.1"),
 		SecretKey:     envOr("SECRET_KEY", "dev-secret-key-change-in-production"),
 		AuthStorePath: envOr("AUTH_STORE", filepath.Join(root, "data", "auth.json")),
 		AdminUIDir:    envOr("ADMIN_UI_DIR", filepath.Join(root, "admin-ui")),
 		ContentDir:    envOr("CONTENT_DIR", filepath.Join(root, "content")),
 		HugoRoot:      envOr("HUGO_ROOT", root),
 		Version:       readVersion(filepath.Join(root, "__version__.py")),
-		APIToken:      envOr("API_TOKEN", ""),
 	}
 	return c
 }

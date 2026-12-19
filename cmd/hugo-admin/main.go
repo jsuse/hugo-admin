@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -99,16 +100,15 @@ func main() {
 		Plugins:  pluginMgr,
 		Refs:     refsSvc,
 		Settings: settingsSvc,
-		APIToken: cfg.APIToken,
 	})
 	httpSrv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              net.JoinHostPort(cfg.BindAddress, cfg.Port),
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	go func() {
-		log.Printf("hugo-admin (go) %s listening on :%s", cfg.Version, cfg.Port)
+		log.Printf("hugo-admin (go) %s listening on %s", cfg.Version, httpSrv.Addr)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}

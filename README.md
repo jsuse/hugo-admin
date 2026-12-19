@@ -76,12 +76,12 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | Env | Default | Description |
 |-----|---------|-------------|
 | `PORT` | `5050` | HTTP listen port |
+| `BIND_ADDRESS` | `127.0.0.1` | HTTP listen address; loopback only by default — set `0.0.0.0` for container port mapping or LAN access |
 | `SECRET_KEY` | dev default | Session signing key (same semantics as v2) |
 | `AUTH_STORE` | `data/auth.json` | Credential file (werkzeug-compatible hashes) |
 | `HUGO_ROOT` | cwd | Hugo site root |
 | `CONTENT_DIR` | `<HUGO_ROOT>/content` | Content directory |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `admin` | Bootstrap admin account |
-| `API_TOKEN` | empty | Bearer auth for machine clients (admin API and the `/api/mcp` MCP endpoint); empty disables |
 | `HUGO_SERVER_BASE_URL` | `http://0.0.0.0:1313` | Public URL of the Hugo preview server |
 | `ADMIN_UI_DIR` | `admin-ui` | Built frontend assets directory |
 | `HUGO_PRE_START_CMD` | empty | Hook command run via the platform shell in `HUGO_ROOT` before starting the Hugo server (e.g. translation sync); its output goes to the server log and failure aborts the start. Do not wrap the whole command in outer quotes under Windows `cmd /C` |
@@ -89,32 +89,6 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | `AI_API_KEY` | — | AI provider key fallback; can also be set in Settings → AI. Shared by frontmatter, selection assist, rewrite and chat. `DEEPSEEK_API_KEY` is accepted as a v2-compatible fallback |
 | `AI_BASE_URL` / `AI_MODEL` | DeepSeek defaults | Initial AI provider settings written to `.admin/settings.json` |
 | `OPENROUTER_API_KEY` | — | Cover image generation |
-
-## MCP Server
-
-hugo-admin ships an MCP (Model Context Protocol) server, so agents such as
-Claude Code can work on the blog directly: search and read posts, inspect git
-changes, write a commit message and commit it.
-
-- **Endpoint**: `POST /api/mcp` (Streamable HTTP, stateless)
-- **Auth**: the same guard as the admin API — `Authorization: Bearer <API token>`
-  (generate one on the Settings page under 「API 访问」, or set `API_TOKEN`) or a browser session
-- **Tools**: `search_posts`, `read_post`, `git_status`, `git_log`, `git_diff`,
-  `git_commit` (stage + commit, never pushes), `git_push` (pushes, which usually
-  triggers site deployment) — plus the `git_commit_message` prompt that drafts a
-  commit message from the current changes
-
-```bash
-claude mcp add --transport http hugo-admin http://127.0.0.1:5050/api/mcp \
-  --header "Authorization: Bearer <your token>"
-```
-
-Then in Claude Code, for example after editing a post:
-
-> Look at the current changes with hugo-admin, write a commit message in the
-> repo's usual style and commit them. Don't push.
-
-See [docs/MCP.md](docs/MCP.md) for other clients, tool details and the security model.
 
 ## v2 → v3 Migration
 

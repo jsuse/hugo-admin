@@ -22,13 +22,16 @@ func unsetEnvForTest(t *testing.T, key string) {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	for _, key := range []string{"PORT", "SECRET_KEY", "AUTH_STORE", "ADMIN_UI_DIR", "CONTENT_DIR", "HUGO_ROOT"} {
+	for _, key := range []string{"PORT", "BIND_ADDRESS", "SECRET_KEY", "AUTH_STORE", "ADMIN_UI_DIR", "CONTENT_DIR", "HUGO_ROOT"} {
 		unsetEnvForTest(t, key)
 	}
 	root := t.TempDir()
 	c := Load(root)
 	if c.Port != "5050" {
 		t.Fatalf("Port = %q", c.Port)
+	}
+	if c.BindAddress != "127.0.0.1" {
+		t.Fatalf("BindAddress = %q，默认应只绑回环", c.BindAddress)
 	}
 	if c.SecretKey != "dev-secret-key-change-in-production" {
 		t.Fatalf("SecretKey = %q", c.SecretKey)
@@ -53,6 +56,7 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadEnvOverrides(t *testing.T) {
 	t.Setenv("PORT", "8961")
+	t.Setenv("BIND_ADDRESS", "0.0.0.0")
 	t.Setenv("SECRET_KEY", "sk-test")
 	t.Setenv("AUTH_STORE", "/tmp/auth-test.json")
 	t.Setenv("ADMIN_UI_DIR", "/tmp/ui-test")
@@ -60,7 +64,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 	t.Setenv("HUGO_ROOT", "/tmp/root-test")
 
 	c := Load(t.TempDir())
-	if c.Port != "8961" || c.SecretKey != "sk-test" ||
+	if c.Port != "8961" || c.BindAddress != "0.0.0.0" || c.SecretKey != "sk-test" ||
 		c.AuthStorePath != "/tmp/auth-test.json" || c.AdminUIDir != "/tmp/ui-test" ||
 		c.ContentDir != "/tmp/content-test" || c.HugoRoot != "/tmp/root-test" {
 		t.Fatalf("config = %+v", c)

@@ -168,6 +168,44 @@ func TestConfigEndpoints(t *testing.T) {
 	}
 }
 
+// 配置接口的 {filename} 只接受单个普通文件名：编码分隔符（..%2F、..%5C）
+// 不能越出站点根目录读写文件。
+func TestConfigFilenameCannotEscapeRoot(t *testing.T) {
+	srv := newSettingsTestServer(t)
+	client := srv.Client()
+	login(t, client, srv.URL)
+
+	// 站点根的同级目录（t.TempDir 的兄弟目录）里放一份“站点外”的配置
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "outside.toml"), []byte("leaked = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Base(outside)
+
+	for _, sep := range []string{"%2F", "%5C"} {
+		// 读：../<sibling>/outside.toml
+		status, body := doJSON(t, client, "GET", srv.URL+"/api/config/.."+sep+sibling+sep+"outside.toml", nil)
+		if status != 404 {
+			t.Fatalf("GET sep=%q = %d %#v，应 404", sep, status, body)
+		}
+		// 写：../<sibling>/evil.toml（目标不存在，会走新建分支）
+		evil := filepath.Join(outside, "evil.toml")
+		status, body = doJSON(t, client, "PUT", srv.URL+"/api/config/.."+sep+sibling+sep+"evil.toml",
+			map[string]any{"content": "a = 1\n"})
+		if status != 404 {
+			t.Fatalf("PUT sep=%q = %d %#v，应 404", sep, status, body)
+		}
+		if _, err := os.Stat(evil); !os.IsNotExist(err) {
+			t.Fatalf("PUT sep=%q 在站点外创建了文件: %s", sep, evil)
+		}
+	}
+	// 合法文件名不受影响
+	status, body := doJSON(t, client, "GET", srv.URL+"/api/config/hugo.toml", nil)
+	if status != 200 || !strings.Contains(body["content"].(string), "demo-theme") {
+		t.Fatalf("config get = %d %#v", status, body)
+	}
+}
+
 func TestThemeEndpoints(t *testing.T) {
 	srv := newSettingsTestServer(t)
 	client := srv.Client()

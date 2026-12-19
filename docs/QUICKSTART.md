@@ -41,11 +41,11 @@ cp .env.example .env
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `PORT` | 5050 | 监听端口 |
+| `BIND_ADDRESS` | 127.0.0.1 | 监听地址，默认只绑回环；容器端口映射或需局域网访问时设为 `0.0.0.0` |
 | `HUGO_ROOT` | 仓库根 | Hugo 站点根（git 仓库） |
 | `CONTENT_DIR` | `<HUGO_ROOT>/content` | 内容目录，**必须可写** |
 | `SECRET_KEY` | 开发默认值 | 会话密钥，生产必须修改 |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | admin/admin | 首次启动引导账户 |
-| `API_TOKEN` | 空 | 机器客户端 Bearer 鉴权（管理 API 与 `/api/mcp` MCP 端点共用），详见 [MCP 接入](MCP.md) |
 | `HUGO_PRE_START_CMD` | 空 | 启动 Hugo 服务器前在 `HUGO_ROOT` 下经平台 shell 执行的钩子命令（如翻译同步），失败则中止启动；Windows `cmd /C` 下不要给整条命令加外层引号 |
 | `HUGO_PRE_PUBLISH_CMD` | 空 | 系统发布 / 推送前在仓库根执行的钩子命令，失败则中止发布；钩子产物会被系统发布一并提交 |
 | `AI_API_KEY` | 空 | AI Key 回退值；也可在设置页配置，所有 AI 功能共用 |

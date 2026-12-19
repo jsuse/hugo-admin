@@ -4,7 +4,6 @@
 package httpapi
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -22,7 +21,6 @@ import (
 	"github.com/sun-praise/hugo-admin/v3/internal/db"
 	"github.com/sun-praise/hugo-admin/v3/internal/git"
 	"github.com/sun-praise/hugo-admin/v3/internal/hugo"
-	"github.com/sun-praise/hugo-admin/v3/internal/mcpsrv"
 	"github.com/sun-praise/hugo-admin/v3/internal/plugin"
 	"github.com/sun-praise/hugo-admin/v3/internal/realtime"
 	"github.com/sun-praise/hugo-admin/v3/internal/refs"
@@ -48,7 +46,6 @@ type Options struct {
 	Plugins  *plugin.Manager
 	Refs     *refs.Service
 	Settings *settings.Service
-	APIToken string // 机器客户端 Bearer 鉴权；空 = 关闭 token 登录
 }
 
 type Server struct {
@@ -64,8 +61,6 @@ type Server struct {
 	refsSvc     *refs.Service
 	settingsSvc *settings.Service
 	aiCfg       *ai.ConfigStore
-	apiToken    string
-	mcpSrv      http.Handler // /api/mcp，供 Claude Code 等外部 agent 调用
 	mux         *http.ServeMux
 }
 
@@ -81,14 +76,7 @@ func New(cfg *config.Config, store *auth.Store, broker *realtime.Broker, opts Op
 	s := &Server{cfg: cfg, store: store, broker: broker, mux: http.NewServeMux(),
 		gitSvc: opts.Git, hugo: opts.Hugo, database: opts.Database,
 		aiSvc: aiSvc, aiCfg: aiCfg, chat: opts.Chat, pluginMgr: opts.Plugins,
-		refsSvc: opts.Refs, settingsSvc: opts.Settings,
-		apiToken: opts.APIToken}
-	// MCP 服务端与内置助手共用同一批后端依赖；鉴权走下方 guardMiddleware
-	s.mcpSrv = mcpsrv.New("hugo-admin", cfg.Version, mcpsrv.Deps{
-		ContentDir: cfg.ContentDir,
-		RepoRoot:   cfg.HugoRoot,
-		Git:        opts.Git,
-	})
+		refsSvc: opts.Refs, settingsSvc: opts.Settings}
 	s.routes()
 	return s
 }
@@ -149,9 +137,6 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/plugins/{name}/tts/{audio_id}", s.handlePluginTTSDelete)
 	m.HandleFunc("GET /api/settings", s.handleSettingsGet)
 	m.HandleFunc("PUT /api/settings", s.handleSettingsPut)
-	m.HandleFunc("GET /api/settings/api-token", s.handleAPITokenGet)
-	m.HandleFunc("POST /api/settings/api-token/regenerate", s.handleAPITokenRegenerate)
-	m.HandleFunc("DELETE /api/settings/api-token", s.handleAPITokenDelete)
 	m.HandleFunc("GET /api/config", s.handleConfigList)
 	m.HandleFunc("GET /api/config/{filename}", s.handleConfigGet)
 	m.HandleFunc("PUT /api/config/{filename}", s.handleConfigPut)
@@ -175,9 +160,6 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/references/scan", s.handleRefsScan)
 	m.HandleFunc("GET /api/references/backlinks", s.handleRefsBacklinks)
 	m.HandleFunc("GET /api/posts/search", s.handlePostsSearch)
-	// MCP 端点：POST 为主（GET/DELETE 由 SDK 按 405 处理）。路径在 /api/ 下，
-	// 因此自动受 guardMiddleware 保护（Bearer token 或会话 cookie）
-	m.Handle("/api/mcp", s.mcpSrv)
 	m.HandleFunc("POST /api/frontmatter/generate", s.handleFMGenerate)
 	m.HandleFunc("POST /api/image/generate-cover", s.handleImageGenCover)
 	m.HandleFunc("POST /api/article/import", s.handleArticleImport)
@@ -236,17 +218,13 @@ func (s *Server) recoverMiddleware(next http.Handler) http.Handler {
 // guardMiddleware 复刻 Python install_auth_guard：未登录访问非白名单的
 // /api/* 与 /content/* 一律 401（/content/* 与 /api/content/* 指向同一
 // ContentDir，供 cover 等 <img> 静态引用；浏览器同源请求自动携带会话
-// cookie，登录态不受影响）。机器客户端可通过 Authorization: Bearer
-// <API_TOKEN> 等价通过（API_TOKEN 未配置时 Bearer 通道关闭）。
+// cookie，登录态不受影响）。机器客户端（Bearer token）通道已移除，
+// 所有请求只认会话认证。
 func (s *Server) guardMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		guarded := strings.HasPrefix(r.URL.Path, "/api/") ||
 			strings.HasPrefix(r.URL.Path, "/content/")
 		if !guarded || publicAPIPath[r.URL.Path] {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if s.bearerAuthorized(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -258,24 +236,6 @@ func (s *Server) guardMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// bearerAuthorized 校验 Authorization: Bearer <token>；常数时间比较，
-// token 未配置时恒为 false（不暴露通道是否开启）。
-// token 解析自 settings security.api_token，回退环境变量 API_TOKEN；
-// 仅在请求确带 Bearer 头时才读设置，普通会话请求零额外 I/O。
-func (s *Server) bearerAuthorized(r *http.Request) bool {
-	const prefix = "Bearer "
-	authz := r.Header.Get("Authorization")
-	if len(authz) <= len(prefix) || !strings.EqualFold(authz[:len(prefix)], prefix) {
-		return false
-	}
-	token := s.effectiveAPIToken()
-	if token == "" {
-		return false
-	}
-	given := authz[len(prefix):]
-	return subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
 }
 
 // ============ 会话 ============
@@ -552,17 +512,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(v)
-}
-
-// effectiveAPIToken 返回当前生效的机器鉴权 token：
-// settings security.api_token 优先（设置页可管理），回退环境变量 API_TOKEN。
-func (s *Server) effectiveAPIToken() string {
-	if s.settingsSvc != nil {
-		if st, err := s.settingsSvc.GetSettings(); err == nil {
-			if tok, _ := st.Security["api_token"].(string); tok != "" {
-				return tok
-			}
-		}
-	}
-	return s.apiToken
 }

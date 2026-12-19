@@ -43,6 +43,9 @@ RUN curl -L "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}
     && chmod +x /usr/local/bin/hugo \
     && hugo version | grep -i extended
 
+# 容器内需监听全部接口，端口映射（-p 5050:5050）才可达；宿主默认值是 127.0.0.1
+ENV BIND_ADDRESS=0.0.0.0
+
 WORKDIR /app
 COPY --from=go-build /out/hugo-admin /usr/local/bin/hugo-admin
 COPY --from=frontend-build /admin-ui /app/admin-ui

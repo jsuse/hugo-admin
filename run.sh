@@ -6,7 +6,7 @@
 #   -h/--help  显示帮助
 #
 # 配置通过环境变量或仓库根 .env 提供（PORT/HUGO_ROOT/CONTENT_DIR/
-# SECRET_KEY/API_TOKEN/AI_* 等），字段语义见 internal/config/config.go。
+# SECRET_KEY/AI_* 等），字段语义见 internal/config/config.go。
 # 本脚本按同一语义预读 .env：KEY=VALUE 行、# 注释、成对引号去除、
 # 已存在的环境变量优先。
 # 注意：前端产物探测固定为 admin-ui/（vite 构建输出位置写死，
@@ -29,7 +29,7 @@ help() {
   -h/--help  显示本帮助
 
 配置经环境变量或仓库根 .env 提供（PORT/HUGO_ROOT/CONTENT_DIR/SECRET_KEY/
-API_TOKEN/AI_* 等），字段语义见 internal/config/config.go。
+AI_* 等），字段语义见 internal/config/config.go。
 EOF
 }
 

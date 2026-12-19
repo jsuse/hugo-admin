@@ -27,6 +27,7 @@ services:
       # 运行时数据（auth.json 等持久化）
       - ./data:/app/data
     environment:
+      - BIND_ADDRESS=0.0.0.0  # 容器内监听全部接口，端口映射才可达
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
       - HUGO_ROOT=/app
       - CONTENT_DIR=/app/content
