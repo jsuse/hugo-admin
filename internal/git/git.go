@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/sun-praise/hugo-admin/v3/internal/hook"
 )
 
 // PushRecorder 记录推送历史（database 批次接入 sqlite 后实现）。
@@ -27,6 +29,8 @@ type Service struct {
 	// writeMu 串行化所有要抢 index.lock 的写操作：CommitChanges 与发布路径
 	// （AddAll / Commit / PublishSystem）。
 	writeMu sync.Mutex
+	// hookMu 仅串行化发布前钩子的执行，不与 writeMu 嵌套，避免并发发布同时改写钩子产物。
+	hookMu sync.Mutex
 }
 
 func New(repoPath string, db PushRecorder) (*Service, error) {
@@ -214,7 +218,54 @@ func validBranchName(branch string) bool {
 // Push 对齐 push：branch 为空用当前分支，成败都记录推送历史（db 注入时）。
 // remote / branch 来自请求，先按字面量校验再放在 -- 之后，避免被当成选项
 // 或 refspec（如 branch="--force"、"main:other"）。
+// Push 对外推送：先执行发布前钩子 HUGO_PRE_PUBLISH_CMD（若配置）再推送。
+// 钩子生成但尚未提交的改动不会被普通推送包含，成功后附带提示。
 func (s *Service) Push(remote, branch string, setUpstream bool) (bool, string) {
+	configured, hookOK, hookMsg := s.runPublishHook()
+	if configured && !hookOK {
+		return false, hookMsg
+	}
+	ok, msg := s.pushCore(remote, branch, setUpstream)
+	if ok && configured {
+		if st := s.GetStatus(); st["has_changes"] == true {
+			msg += "（注意：工作区有未提交改动，含钩子生成内容，请使用系统发布提交）"
+		}
+	}
+	return ok, msg
+}
+
+// runPublishHook 在仓库根执行 HUGO_PRE_PUBLISH_CMD；未配置时 configured=false。
+func (s *Service) runPublishHook() (configured, ok bool, msg string) {
+	command := strings.TrimSpace(os.Getenv("HUGO_PRE_PUBLISH_CMD"))
+	if command == "" {
+		return false, true, ""
+	}
+	s.hookMu.Lock()
+	defer s.hookMu.Unlock()
+	var tail []string
+	code, err := hook.Run(s.repoPath, command, func(line string) {
+		tail = append(tail, line)
+		if len(tail) > 3 {
+			tail = tail[len(tail)-3:]
+		}
+	})
+	if err == nil {
+		return true, true, "钩子执行成功"
+	}
+	detail := strings.Join(tail, " | ")
+	if detail == "" && code < 0 {
+		detail = err.Error()
+	}
+	if detail == "" {
+		detail = "无输出"
+	}
+	if code < 0 {
+		return true, false, "发布前钩子失败: " + detail
+	}
+	return true, false, fmt.Sprintf("发布前钩子失败（退出码 %d）: %s", code, detail)
+}
+
+func (s *Service) pushCore(remote, branch string, setUpstream bool) (bool, string) {
 	if !validRemoteName(remote) {
 		return false, fmt.Sprintf("远端名不合法: %q", remote)
 	}
@@ -262,6 +313,15 @@ func (s *Service) PublishSystem(commitMessage string) map[string]any {
 	}
 	steps := map[string]any{}
 
+	// 发布前钩子（如翻译同步）先于 check_status/add 执行：其生成的译文、
+	// 状态文件与 translationKey 注入能一并进入本次提交。
+	if configured, ok, hookMsg := s.runPublishHook(); configured {
+		steps["hook"] = map[string]any{"success": ok, "message": hookMsg}
+		if !ok {
+			return map[string]any{"success": false, "steps": steps, "message": hookMsg}
+		}
+	}
+
 	status := s.GetStatus()
 	steps["check_status"] = status
 	if status["success"] != true {
@@ -294,7 +354,8 @@ func (s *Service) PublishSystem(commitMessage string) map[string]any {
 		return map[string]any{"success": false, "steps": steps, "message": commitMsg}
 	}
 
-	pushOK, pushMsg := s.Push("origin", "", false)
+	// pushCore 而非 Push：钩子已在本次发布开头执行过，避免重复触发
+	pushOK, pushMsg := s.pushCore("origin", "", false)
 	steps["push"] = map[string]any{"success": pushOK, "message": pushMsg}
 	if !pushOK {
 		return map[string]any{

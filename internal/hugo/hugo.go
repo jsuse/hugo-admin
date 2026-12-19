@@ -17,9 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/sun-praise/hugo-admin/v3/internal/hook"
 	"github.com/sun-praise/hugo-admin/v3/internal/realtime"
 )
 
@@ -53,6 +53,7 @@ type Manager struct {
 	mu        sync.Mutex
 	cmd       *exec.Cmd
 	pid       int
+	starting  bool // 启动前钩子执行中（单飞位，尚未拉起 hugo）
 	isRunning bool
 	startedAt time.Time
 	logs      []map[string]any
@@ -75,18 +76,76 @@ func NewManager(hugoRoot, serverURL string, broker *realtime.Broker) *Manager {
 
 // Start 对齐 start()：已在运行则拒绝；命令不存在给出安装提示；
 // --disableFastRender -D（默认渲染草稿）与主题（override > HUGO_THEME）。
-// 注：持久化主题设置（settings_service）待 settings 批次接入。
+// 配置 HUGO_PRE_START_CMD 时先在站点根执行该命令（如翻译同步），
+// 其输出写入服务器日志；钩子失败则中止启动并报错。
 func (m *Manager) Start(debug bool, themeOverride string) (bool, string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	hookCmd := strings.TrimSpace(os.Getenv("HUGO_PRE_START_CMD"))
 
+	m.mu.Lock()
 	if m.isRunning && m.processAlive() {
+		m.mu.Unlock()
 		return false, "Hugo 服务器已经在运行中"
+	}
+	if m.starting {
+		m.mu.Unlock()
+		return false, "Hugo 服务器正在启动中"
 	}
 
 	bin := m.command
 	if _, err := exec.LookPath(bin); err != nil {
+		m.mu.Unlock()
 		return false, "未找到 hugo 命令，请确保 Hugo 已安装"
+	}
+
+	m.starting = true
+	m.logs = nil
+	if hookCmd != "" {
+		m.addLog("执行启动前钩子: "+hookCmd, "INFO")
+	}
+	m.mu.Unlock()
+
+	// 钩子执行期间不持锁：Status/RecentLogs 需可响应；结束（含 panic）必须清 starting
+	defer func() {
+		m.mu.Lock()
+		m.starting = false
+		m.mu.Unlock()
+	}()
+
+	if hookCmd != "" {
+		var lastLine string
+		code, err := hook.Run(m.hugoRoot, hookCmd, func(line string) {
+			lastLine = line
+			m.mu.Lock()
+			m.addLog(line, "INFO")
+			m.mu.Unlock()
+		})
+		if err != nil {
+			detail := lastLine
+			if detail == "" && code < 0 {
+				detail = err.Error()
+			}
+			if detail == "" {
+				detail = "无输出"
+			}
+			msg := fmt.Sprintf("启动前钩子失败（退出码 %d）: %s", code, detail)
+			if code < 0 {
+				msg = "启动前钩子失败: " + detail
+			}
+			m.mu.Lock()
+			m.addLog(msg, "ERROR")
+			m.mu.Unlock()
+			return false, msg
+		}
+		m.mu.Lock()
+		m.addLog("启动前钩子完成", "SUCCESS")
+		m.mu.Unlock()
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// 钩子运行期间状态可能已被并发改变，重新校验后再拉起 hugo
+	if m.isRunning && m.processAlive() {
+		return false, "Hugo 服务器已经在运行中"
 	}
 
 	args := []string{"server", "--bind=0.0.0.0", "-b", m.serverURL, "--disableFastRender", "-D"}
@@ -113,7 +172,6 @@ func (m *Manager) Start(debug bool, themeOverride string) (bool, string) {
 	m.pid = cmd.Process.Pid
 	m.isRunning = true
 	m.startedAt = time.Now()
-	m.logs = nil
 	m.addLog(fmt.Sprintf("Hugo 服务器已启动 (PID: %d)", m.pid), "SUCCESS")
 
 	m.exited = make(chan struct{})
@@ -128,7 +186,11 @@ func (m *Manager) Start(debug bool, themeOverride string) (bool, string) {
 func (m *Manager) Stop() (bool, string) {
 	m.mu.Lock()
 	if !m.isRunning || m.cmd == nil {
+		starting := m.starting
 		m.mu.Unlock()
+		if starting {
+			return false, "服务器正在启动中，请稍后再停止"
+		}
 		return false, "Hugo 服务器未运行"
 	}
 	cmd := m.cmd
@@ -140,7 +202,7 @@ func (m *Manager) Stop() (bool, string) {
 	// 等待期间不得持有 m.mu：monitorLogs 要先拿锁写日志、收尸后才能关 exited，
 	// 持锁等待会与之互相等待而死锁。
 	if cmd.Process != nil {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = terminateProcess(cmd.Process)
 		select {
 		case <-exited:
 		case <-time.After(5 * time.Second):
@@ -176,6 +238,7 @@ func (m *Manager) Status() map[string]any {
 
 	status := map[string]any{
 		"running":     m.isRunning,
+		"starting":    m.starting,
 		"pid":         nil,
 		"uptime":      nil,
 		"cpu_percent": nil,
@@ -214,7 +277,7 @@ func (m *Manager) processAlive() bool {
 		return false
 	default:
 	}
-	return syscall.Kill(m.pid, 0) == nil
+	return processAlivePID(m.pid)
 }
 
 // monitorLogs 消费 hugo stdout 追加日志；stdout EOF 即进程退出：
@@ -634,7 +697,7 @@ func (m *Manager) terminatePreview(p *previewServer) {
 	if p.cmd.Process == nil {
 		return
 	}
-	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	_ = terminateProcess(p.cmd.Process)
 	select {
 	case <-p.exited:
 	case <-time.After(5 * time.Second):

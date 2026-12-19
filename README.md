@@ -84,6 +84,8 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | `API_TOKEN` | empty | Bearer auth for machine clients (admin API and the `/api/mcp` MCP endpoint); empty disables |
 | `HUGO_SERVER_BASE_URL` | `http://0.0.0.0:1313` | Public URL of the Hugo preview server |
 | `ADMIN_UI_DIR` | `admin-ui` | Built frontend assets directory |
+| `HUGO_PRE_START_CMD` | empty | Hook command run via the platform shell in `HUGO_ROOT` before starting the Hugo server (e.g. translation sync); its output goes to the server log and failure aborts the start. Do not wrap the whole command in outer quotes under Windows `cmd /C` |
+| `HUGO_PRE_PUBLISH_CMD` | empty | Hook command run in the repo root before system publish (`/api/publish/system`) and push; failure aborts the publish. System publish commits hook-generated files; a plain push does not include uncommitted hook output |
 | `AI_API_KEY` | — | AI provider key fallback; can also be set in Settings → AI. Shared by frontmatter, selection assist, rewrite and chat. `DEEPSEEK_API_KEY` is accepted as a v2-compatible fallback |
 | `AI_BASE_URL` / `AI_MODEL` | DeepSeek defaults | Initial AI provider settings written to `.admin/settings.json` |
 | `OPENROUTER_API_KEY` | — | Cover image generation |

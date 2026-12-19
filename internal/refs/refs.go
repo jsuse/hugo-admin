@@ -126,6 +126,7 @@ func parseForCache(contentDir, path string) *cacheMeta {
 	if err != nil {
 		return nil
 	}
+	rel = filepath.ToSlash(rel)
 	title, _ := doc.Metadata["title"].(string)
 	desc, _ := doc.Metadata["description"].(string)
 	cover, _ := doc.Metadata["cover"].(string)

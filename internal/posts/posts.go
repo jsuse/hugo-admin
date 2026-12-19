@@ -200,7 +200,8 @@ func relativePath(path, contentDir string) string {
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return path
 	}
-	return rel
+	// 统一 POSIX 分隔符：与 create 返回值、前端 /editor/<path> 路由一致
+	return filepath.ToSlash(rel)
 }
 
 // GetBlogPosts 扫描 contentDir/post 下所有 .md（递归），按日期降序；

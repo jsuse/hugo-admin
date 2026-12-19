@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/sun-praise/hugo-admin/v3/internal/frontmatter"
@@ -25,8 +24,8 @@ func withFileLock(path string, fn func() (bool, string)) (bool, string) {
 
 	lockFile, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
 	if err == nil {
-		if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err == nil {
-			defer syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		if unlock, ok := lockExclusive(lockFile); ok {
+			defer unlock()
 			defer lockFile.Close()
 			return fn()
 		}

@@ -8,6 +8,7 @@ import type { ServerStatus, LogEntry } from '../types';
 export default function ServerPage() {
   const [status, setStatus] = useState<ServerStatus>({
     running: false,
+    starting: false,
     pid: null,
     uptime: undefined,
     cpu_percent: undefined,
@@ -126,9 +127,9 @@ export default function ServerPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between p-3 bg-[#f4f4f5] rounded-lg">
                 <span className="text-[#3f3f46]">运行状态:</span>
-                <span className={`font-semibold flex items-center ${status.running ? 'text-green-600' : 'text-[#52525b]'}`}>
-                  <span className={`dot-pulse mr-2 ${status.running ? '' : 'is-off'}`} aria-hidden="true" />
-                  {status.running ? '运行中' : '已停止'}
+                <span className={`font-semibold flex items-center ${status.running ? 'text-green-600' : status.starting ? 'text-amber-600' : 'text-[#52525b]'}`}>
+                  <span className={`dot-pulse mr-2 ${status.running || status.starting ? '' : 'is-off'}`} aria-hidden="true" />
+                  {status.starting ? '启动中（执行启动前钩子）' : status.running ? '运行中' : '已停止'}
                 </span>
               </div>
               {status.running && (
@@ -159,23 +160,23 @@ export default function ServerPage() {
             <div className="space-y-3">
               <button
                 onClick={() => startServer(false)}
-                disabled={status.running || loading}
+                disabled={status.running || status.starting || loading}
                 className="btn btn-primary w-full"
               >
                 <Play />
-                {loading ? '启动中...' : '启动服务器'}
+                {status.starting ? '启动中（执行启动前钩子）...' : loading ? '启动中...' : '启动服务器'}
               </button>
               <button
                 onClick={() => startServer(true)}
-                disabled={status.running || loading}
+                disabled={status.running || status.starting || loading}
                 className="btn btn-ghost w-full"
               >
                 <Bug />
-                {loading ? '启动中...' : '启动服务器 (草稿模式)'}
+                {status.starting ? '启动中（执行启动前钩子）...' : loading ? '启动中...' : '启动服务器 (草稿模式)'}
               </button>
               <button
                 onClick={stopServer}
-                disabled={!status.running || loading}
+                disabled={!status.running || status.starting || loading}
                 className="btn btn-danger w-full"
               >
                 <Square />

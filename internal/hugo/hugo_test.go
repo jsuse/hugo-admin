@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -374,5 +375,60 @@ func TestPreviewBaseURL(t *testing.T) {
 		if got := previewBaseURL(in, 9000); got != want {
 			t.Errorf("previewBaseURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestStartHookFailureAborts(t *testing.T) {
+	t.Setenv("HUGO_PRE_START_CMD", "exit 3")
+	m := NewManager(t.TempDir(), "", nil)
+	// LookPath 需通过，但钩子失败后会中止，不会真正执行该二进制
+	m.command = os.Args[0]
+
+	ok, msg := m.Start(false, "")
+	if ok || !strings.Contains(msg, "启动前钩子失败") || !strings.Contains(msg, "退出码 3") {
+		t.Fatalf("start = %v %q", ok, msg)
+	}
+	st := m.Status()
+	if st["running"] != false || st["starting"] != false {
+		t.Fatalf("状态 = %#v", st)
+	}
+	foundErr := false
+	for _, entry := range m.RecentLogs(100) {
+		if entry["level"] == "ERROR" {
+			foundErr = true
+		}
+	}
+	if !foundErr {
+		t.Fatalf("日志应含 ERROR 级别钩子失败记录: %#v", m.RecentLogs(100))
+	}
+}
+
+func TestStartHookRunsBeforeHugo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fakeHugo 依赖 /bin/sh，仅在 Unix 运行")
+	}
+	t.Setenv("HUGO_PRE_START_CMD", "echo hook-output && echo marker > hook-marker.txt")
+	root := t.TempDir()
+	m := NewManager(root, "", nil)
+	m.command = fakeHugo(t)
+
+	ok, msg := m.Start(false, "")
+	if !ok {
+		t.Fatalf("start 失败: %s", msg)
+	}
+	defer m.Stop()
+
+	if data, err := os.ReadFile(filepath.Join(root, "hook-marker.txt")); err != nil || strings.TrimSpace(string(data)) != "marker" {
+		t.Fatalf("钩子未在 HUGO_ROOT 执行: data=%q err=%v", data, err)
+	}
+	logs := m.RecentLogs(100)
+	if len(logs) < 4 {
+		t.Fatalf("日志不足: %#v", logs)
+	}
+	if logs[0]["message"] != "执行启动前钩子: echo hook-output && echo marker > hook-marker.txt" ||
+		logs[1]["message"] != "hook-output" ||
+		logs[2]["message"] != "启动前钩子完成" ||
+		!strings.Contains(logs[3]["message"].(string), "Hugo 服务器已启动") {
+		t.Fatalf("日志顺序不符: %#v", logs[:4])
 	}
 }

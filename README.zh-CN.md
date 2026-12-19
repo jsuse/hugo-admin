@@ -84,6 +84,8 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | `API_TOKEN` | 空 | 机器客户端的 Bearer 鉴权（管理 API 与 `/api/mcp` MCP 端点共用），留空关闭 |
 | `HUGO_SERVER_BASE_URL` | `http://0.0.0.0:1313` | Hugo 预览服务对外地址 |
 | `ADMIN_UI_DIR` | `admin-ui` | 前端构建产物目录 |
+| `HUGO_PRE_START_CMD` | 空 | 启动 Hugo 服务器前在 `HUGO_ROOT` 下经平台 shell 执行的钩子命令（如翻译同步），输出写入服务器日志，失败则中止启动；Windows `cmd /C` 下不要给整条命令加外层引号 |
+| `HUGO_PRE_PUBLISH_CMD` | 空 | 系统发布（`/api/publish/system`）与推送前在仓库根执行的钩子命令，失败则中止发布；系统发布会把钩子产物一并提交，普通推送不包含钩子产生的未提交改动 |
 | `AI_API_KEY` | — | AI Key 回退值，也可在设置页填写；frontmatter、选区辅助、AI 改写与对话共用。`DEEPSEEK_API_KEY` 作为 v2 兼容回退 |
 | `AI_BASE_URL` / `AI_MODEL` | DeepSeek 默认值 | 首次启动写入 `.admin/settings.json` 的 provider 配置 |
 | `OPENROUTER_API_KEY` | — | 封面图生成 |
