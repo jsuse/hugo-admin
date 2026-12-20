@@ -129,3 +129,43 @@ func TestLegacyMigration(t *testing.T) {
 		t.Fatal("api_key 应从落盘文件剔除")
 	}
 }
+
+func TestAutoTranslateOnSave(t *testing.T) {
+	s := newTestService(t)
+	if !s.AutoTranslateOnSave() {
+		t.Fatal("auto_on_save should default to true")
+	}
+
+	updated, err := s.UpdateSettings(map[string]any{
+		"translate": map[string]any{"auto_on_save": false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Translate["auto_on_save"] != false {
+		t.Fatalf("updated = %#v", updated.Translate)
+	}
+	if s.AutoTranslateOnSave() {
+		t.Fatal("auto_on_save should be false after update")
+	}
+
+	// 落盘后重新加载仍保持关闭
+	reloaded := NewService(s.settingsFile, nil, "")
+	if reloaded.AutoTranslateOnSave() {
+		t.Fatal("auto_on_save should survive reload")
+	}
+
+	// 设置页可见
+	public := s.ToPublicSettings(updated)
+	if public["translate"].(map[string]any)["auto_on_save"] != false {
+		t.Fatalf("public = %#v", public["translate"])
+	}
+}
+
+func TestAutoTranslateOnSaveEnvDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s := NewService(path, map[string]string{"TRANSLATE_AUTO_ON_SAVE": "false"}, "")
+	if s.AutoTranslateOnSave() {
+		t.Fatal("TRANSLATE_AUTO_ON_SAVE=false should disable auto translate")
+	}
+}

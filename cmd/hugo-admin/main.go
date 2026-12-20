@@ -78,6 +78,8 @@ func main() {
 			"AI_BASE_URL":   os.Getenv("AI_BASE_URL"),
 			"AI_MODEL":      os.Getenv("AI_MODEL"),
 			"HUGO_BASE_DIR": cfg.HugoRoot,
+			// 保存文章后是否自动更新英文稿，默认开启；.env 可覆盖。
+			"TRANSLATE_AUTO_ON_SAVE": os.Getenv("TRANSLATE_AUTO_ON_SAVE"),
 		},
 		filepath.Join(cfg.ContentDir, ".admin", "settings.json"),
 	)

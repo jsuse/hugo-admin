@@ -61,6 +61,7 @@ type Server struct {
 	refsSvc     *refs.Service
 	settingsSvc *settings.Service
 	aiCfg       *ai.ConfigStore
+	saveTrans   *saveTranslateQueue
 	mux         *http.ServeMux
 }
 
@@ -77,6 +78,7 @@ func New(cfg *config.Config, store *auth.Store, broker *realtime.Broker, opts Op
 		gitSvc: opts.Git, hugo: opts.Hugo, database: opts.Database,
 		aiSvc: aiSvc, aiCfg: aiCfg, chat: opts.Chat, pluginMgr: opts.Plugins,
 		refsSvc: opts.Refs, settingsSvc: opts.Settings}
+	s.saveTrans = &saveTranslateQueue{root: cfg.HugoRoot, srv: s}
 	s.routes()
 	return s
 }

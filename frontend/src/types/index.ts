@@ -70,6 +70,9 @@ export interface Settings {
   theme: {
     name: string;
   };
+  translate: {
+    auto_on_save: boolean;
+  };
 }
 
 export interface Theme {

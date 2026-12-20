@@ -219,11 +219,51 @@ func SaveFile(contentDir, filePath, content string, fmData map[string]any, expec
 	return true, "文件保存成功", newMtime
 }
 
-// CreatePost 对齐 create_post：slugify 标题、当日目录、手工构造
-// frontmatter（东八区时间）、返回相对路径。
+func uniquePostName(contentDir, slug string) string {
+	date := time.Now().Format("2006-01-02")
+	for suffix := 1; ; suffix++ {
+		candidate := slug
+		if suffix > 1 {
+			candidate = fmt.Sprintf("%s-%d", slug, suffix)
+		}
+		postName := date + "-" + candidate
+		lang, targetSlug := "zh-cn", candidate
+		switch {
+		case strings.HasPrefix(candidate, "zh-cn-"):
+			targetSlug = strings.TrimPrefix(candidate, "zh-cn-")
+		case strings.HasPrefix(candidate, "en-"):
+			lang = "en"
+			targetSlug = strings.TrimPrefix(candidate, "en-")
+		}
+		paths := []string{
+			filepath.Join(contentDir, "post", postName),
+			filepath.Join(contentDir, lang, "post", targetSlug),
+			filepath.Join(contentDir, "post", lang+"--"+targetSlug+".md"),
+		}
+		if lang == "zh-cn" {
+			paths = append(paths,
+				filepath.Join(contentDir, "en", "post", targetSlug),
+				filepath.Join(contentDir, "post", "en--"+targetSlug+".md"),
+			)
+		}
+		conflict := false
+		for _, path := range paths {
+			if _, err := os.Stat(path); err == nil || !os.IsNotExist(err) {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			return postName
+		}
+	}
+}
+
+// CreatePost 对齐 create_post：slugify 标题、避开已同步的语言目录、
+// 当日目录、手工构造 frontmatter（东八区时间）、返回相对路径。
 func CreatePost(contentDir, title string) (bool, string) {
 	slug := SlugifyTitle(title)
-	postName := time.Now().Format("2006-01-02") + "-" + slug
+	postName := uniquePostName(contentDir, slug)
 
 	postDir := filepath.Join(contentDir, "post", postName)
 	if err := os.MkdirAll(postDir, 0o755); err != nil {

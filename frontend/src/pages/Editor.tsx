@@ -103,7 +103,6 @@ function loadMermaid(): Promise<Mermaid> {
 export default function Editor() {
   const { filePath, '*': restPath } = useParams();
   const navigate = useNavigate();
-  // navigate 用于发布后跳转到同步后的软链接路径
   const fullPath = restPath ? `${filePath}/${restPath}` : filePath || '';
 
   const [content, setContent] = useState('');
@@ -224,8 +223,25 @@ export default function Editor() {
   );
 
   const currentFile = fullPath;
-  // 发布成功后待跳转的同步后路径；收到 sync 完成事件再导航，避免用被移走的旧目录读取
   const pendingNavRef = useRef<string | null>(null);
+  const syncNavTimerRef = useRef<number | null>(null);
+  const navigateToSyncedFile = useCallback(() => {
+    const target = pendingNavRef.current;
+    if (!target) return;
+    pendingNavRef.current = null;
+    if (syncNavTimerRef.current !== null) {
+      window.clearTimeout(syncNavTimerRef.current);
+      syncNavTimerRef.current = null;
+    }
+    navigate(`/editor/${target}`);
+  }, [navigate]);
+  const cancelSyncNavigation = useCallback(() => {
+    pendingNavRef.current = null;
+    if (syncNavTimerRef.current !== null) {
+      window.clearTimeout(syncNavTimerRef.current);
+      syncNavTimerRef.current = null;
+    }
+  }, []);
 
   // 全局 ⌘K 面板的编辑器侧桥:注册插入回调后,编辑页内 ⌘K 即为"插入引用"模式
   const { setInsertHandler, open: openRefPalette } = useContext(PaletteBridgeContext);
@@ -606,7 +622,16 @@ export default function Editor() {
         setOriginalFrontmatter(JSON.parse(JSON.stringify(frontmatter)));
         setFileMtime(data.mtime ?? null);
         setConflictRemoteContent(null);
-        toast('保存成功');
+        cancelSyncNavigation();
+        if (data.new_path && data.new_path !== currentFile) {
+          pendingNavRef.current = data.new_path;
+          syncNavTimerRef.current = window.setTimeout(navigateToSyncedFile, 8000);
+        }
+        if (data.translate_queued) {
+          toast('保存成功，翻译排队中...', { persistent: true });
+        } else {
+          toast('保存成功');
+        }
       } else {
         toast('保存失败: ' + data.message);
       }
@@ -615,7 +640,7 @@ export default function Editor() {
     } finally {
       setSaving(false);
     }
-  }, [currentFile, content, frontmatter, fileMtime]);
+  }, [currentFile, content, frontmatter, fileMtime, cancelSyncNavigation, navigateToSyncedFile]);
 
   async function publishArticle() {
     if (!currentFile) {
@@ -628,27 +653,12 @@ export default function Editor() {
     }
     if (!confirm('确定要发布这篇文章吗？发布后将无法撤销草稿状态。')) return;
     setPublishing(true);
-    toast('发布成功，翻译中...', { persistent: true });
     try {
-      const data = await post<{ success: boolean; message?: string; new_path?: string }>('/api/article/publish', { file_path: currentFile });
+      const data = await post<{ success: boolean; message?: string }>('/api/article/publish', { file_path: currentFile });
       if (data.success) {
         setIsPublished(true);
-        // 新建文章发布后目录会被同步钩子移到语言目录并换成软链接。
-        // 若后端返回了同步后的新路径，等 sync 完成事件再跳转加载；
-        // 否则（如已同步的老文章）直接原地重载。
-        if (data.new_path && data.new_path !== currentFile) {
-          pendingNavRef.current = data.new_path;
-          // 兜底：事件丢失时 8s 后强制跳转，避免卡在“翻译中”
-          setTimeout(() => {
-            if (pendingNavRef.current) {
-              const target = pendingNavRef.current;
-              pendingNavRef.current = null;
-              navigate(`/editor/${target}`);
-            }
-          }, 8000);
-        } else {
-          await loadFile();
-        }
+        toast('发布成功');
+        await loadFile();
       } else {
         toast('发布失败: ' + data.message);
       }
@@ -998,34 +1008,20 @@ export default function Editor() {
     };
   }, [eventsRef]);
 
-  // 发布后的翻译进度（SSE：translate.progress / translate.done / translate.failed）
+  // 保存后的翻译进度（SSE：translate.progress / translate.done / translate.failed）
   useEffect(() => {
     const socket = eventsRef.current;
     if (!socket) return;
     const onProgress = (d: { stage?: string; percent?: number; message?: string }) => {
       updateToast(`翻译中 ${d.percent ?? 0}% - ${d.message || '处理中...'}`, { persistent: true });
-      // sync 阶段完成后目录已移到语言目录并建好软链接，此时跳转到新路径加载
-      if (pendingNavRef.current && d.stage && d.stage !== 'sync') {
-        const target = pendingNavRef.current;
-        pendingNavRef.current = null;
-        navigate(`/editor/${target}`);
-      }
+      if (d.stage && d.stage !== 'sync') navigateToSyncedFile();
     };
     const onDone = (d: { message?: string }) => {
-      if (pendingNavRef.current) {
-        const target = pendingNavRef.current;
-        pendingNavRef.current = null;
-        navigate(`/editor/${target}`);
-      }
+      navigateToSyncedFile();
       toast(d.message || '翻译完成，英文版已生成');
     };
     const onFailed = (d: { message?: string }) => {
-      // 失败时若还没跳转，先跳到新路径，避免停在已被移走的旧目录
-      if (pendingNavRef.current) {
-        const target = pendingNavRef.current;
-        pendingNavRef.current = null;
-        navigate(`/editor/${target}`);
-      }
+      cancelSyncNavigation();
       toast('翻译失败: ' + (d.message || '未知错误'));
     };
     socket.on('translate.progress', onProgress);
@@ -1035,8 +1031,9 @@ export default function Editor() {
       socket.off('translate.progress', onProgress);
       socket.off('translate.done', onDone);
       socket.off('translate.failed', onFailed);
+      cancelSyncNavigation();
     };
-  }, [eventsRef, navigate]);
+  }, [eventsRef, navigateToSyncedFile, cancelSyncNavigation]);
 
   useEffect(() => {
     (async () => {

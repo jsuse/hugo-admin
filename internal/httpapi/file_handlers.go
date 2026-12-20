@@ -99,6 +99,14 @@ func (s *Server) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	if ok && newMtime != 0 {
 		resp["mtime"] = newMtime
 	}
+	// 保存成功后后台更新对应英文稿；冲突（409）与失败路径不触发。
+	queued, newPath := s.queueSaveTranslate(filePath)
+	if queued {
+		resp["translate_queued"] = true
+		if newPath != "" {
+			resp["new_path"] = newPath
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,10 +23,11 @@ func (e *ValidationError) Error() string { return e.Msg }
 func (e *StorageError) Error() string    { return e.Msg }
 
 type Settings struct {
-	AI       map[string]any `json:"ai"`
-	Hugo     map[string]any `json:"hugo"`
-	Listmonk map[string]any `json:"listmonk"`
-	Theme    map[string]any `json:"theme"`
+	AI        map[string]any `json:"ai"`
+	Hugo      map[string]any `json:"hugo"`
+	Listmonk  map[string]any `json:"listmonk"`
+	Theme     map[string]any `json:"theme"`
+	Translate map[string]any `json:"translate"`
 }
 
 type Service struct {
@@ -138,6 +140,13 @@ func (s *Service) UpdateSettings(updates map[string]any) (*Settings, error) {
 		}
 	}
 
+	// Translate
+	if translateUpdates, ok := updates["translate"].(map[string]any); ok {
+		if v, ok := translateUpdates["auto_on_save"]; ok {
+			current.Translate["auto_on_save"] = toBool(v, true)
+		}
+	}
+
 	normalized, err := normalizeAndValidate(current)
 	if err != nil {
 		return nil, err
@@ -169,7 +178,19 @@ func (s *Service) ToPublicSettings(st *Settings) map[string]any {
 		"theme": map[string]any{
 			"name": strOrDef(st.Theme, "name", ""),
 		},
+		"translate": map[string]any{
+			"auto_on_save": toBool(st.Translate["auto_on_save"], true),
+		},
 	}
+}
+
+// AutoTranslateOnSave 保存文章后是否自动更新对应英文稿。
+func (s *Service) AutoTranslateOnSave() bool {
+	st, err := s.GetSettings()
+	if err != nil {
+		return true
+	}
+	return toBool(st.Translate["auto_on_save"], true)
 }
 
 func (s *Service) loadUnlocked() (*Settings, error) {
@@ -228,6 +249,11 @@ func (s *Service) loadUnlocked() (*Settings, error) {
 			st.Theme["name"] = v
 		}
 	}
+	if translate, ok := fileSettings["translate"].(map[string]any); ok {
+		if v, ok := translate["auto_on_save"]; ok {
+			st.Translate["auto_on_save"] = v
+		}
+	}
 
 	// listmonk 未配置时从 ~/.config/secret.yml 迁移
 	migrated := false
@@ -262,7 +288,10 @@ func (s *Service) defaults_() *Settings {
 			"api_key":      "",
 			"blog_list_id": 1,
 		},
-		Theme:    map[string]any{"name": ""},
+		Theme: map[string]any{"name": ""},
+		Translate: map[string]any{
+			"auto_on_save": toBool(orDefault(s.defaults["TRANSLATE_AUTO_ON_SAVE"], "true"), true),
+		},
 	}
 }
 
@@ -382,6 +411,9 @@ func normalizeAndValidate(st *Settings) (*Settings, error) {
 		Theme: map[string]any{
 			"name": strings.TrimSpace(fmt.Sprintf("%v", orNil(st.Theme["name"], ""))),
 		},
+		Translate: map[string]any{
+			"auto_on_save": toBool(st.Translate["auto_on_save"], true),
+		},
 	}, nil
 }
 
@@ -442,6 +474,18 @@ func toInt(v any, def int) int {
 		var n int
 		if _, err := fmt.Sscanf(t, "%d", &n); err == nil {
 			return n
+		}
+	}
+	return def
+}
+
+func toBool(v any, def bool) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(t)); err == nil {
+			return b
 		}
 	}
 	return def

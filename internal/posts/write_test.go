@@ -453,3 +453,26 @@ func TestReadSaveRoundTripBlankLineTOML(t *testing.T) {
 		t.Fatalf("round trip: %v %#v (%q)", err, doc.Metadata, data)
 	}
 }
+
+func TestCreatePostAvoidsSyncedSlugCollision(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "zh-cn", "post", "测试"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ok, first := CreatePost(dir, "测试")
+	if !ok {
+		t.Fatalf("create first: %s", first)
+	}
+	if !strings.HasSuffix(first, "-测试-2/index.md") {
+		t.Fatalf("first path = %q", first)
+	}
+
+	ok, second := CreatePost(dir, "测试")
+	if !ok {
+		t.Fatalf("create second: %s", second)
+	}
+	if !strings.HasSuffix(second, "-测试-3/index.md") {
+		t.Fatalf("second path = %q", second)
+	}
+}

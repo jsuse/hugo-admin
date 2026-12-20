@@ -52,6 +52,7 @@ export default function SettingsPage() {
     ai: { base_url: '', model: '', api_key_source: 'none', api_key_hint: '' },
     listmonk: { api_url: '', api_user: '', api_key: '', blog_list_id: 1 },
     theme: { name: '' },
+    translate: { auto_on_save: true },
   });
 
   // Project init state
@@ -221,7 +222,7 @@ export default function SettingsPage() {
       if (!data.success) {
         throw new Error(data.message || '加载设置失败');
       }
-      const settings = data.settings || { hugo: { base_dir: '', server_url: '' }, ai: { base_url: '', model: '' }, listmonk: { api_url: '', api_user: '', api_key: '', blog_list_id: 1 }, theme: { name: '' } };
+      const settings = data.settings || { hugo: { base_dir: '', server_url: '' }, ai: { base_url: '', model: '' }, listmonk: { api_url: '', api_user: '', api_key: '', blog_list_id: 1 }, theme: { name: '' }, translate: { auto_on_save: true } };
       setForm({
         hugo: {
           base_dir: settings.hugo?.base_dir || '',
@@ -241,6 +242,9 @@ export default function SettingsPage() {
         },
         theme: {
           name: settings.theme?.name || '',
+        },
+        translate: {
+          auto_on_save: settings.translate?.auto_on_save ?? true,
         },
       });
       setApiKeySource(settings.ai?.api_key_source || 'none');
@@ -438,6 +442,9 @@ export default function SettingsPage() {
         theme: {
           name: form.theme.name,
         },
+        translate: {
+          auto_on_save: form.translate.auto_on_save,
+        },
       };
       if (apiKeyInput.trim() !== '') {
         payload.ai.api_key = apiKeyInput.trim();
@@ -576,6 +583,24 @@ export default function SettingsPage() {
                     未保存密钥时会自动回退到环境变量（<code>DEEPSEEK_API_KEY</code> 或 <code>AI_API_KEY</code>）。
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded-[10px] border border-[#e4e4e7] bg-white p-6">
+                <h3 className="text-lg font-medium mb-4">翻译</h3>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.translate.auto_on_save}
+                    onChange={(e) => setForm({ ...form, translate: { ...form.translate, auto_on_save: e.target.checked } })}
+                    className="mt-1 h-4 w-4 rounded border-[#e4e4e7] accent-zinc-900"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-[#3f3f46]">保存文章后自动更新英文稿</span>
+                    <span className="mt-1 block text-xs text-[#52525b]">
+                      保存中文文章后后台增量翻译对应英文稿，仅处理变更文件，不重建站点、不提交 Git。关闭后不自动翻译。
+                    </span>
+                  </span>
+                </label>
               </div>
 
               <div className="rounded-[10px] border border-[#e4e4e7] bg-white p-6">
