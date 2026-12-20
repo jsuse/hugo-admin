@@ -84,6 +84,18 @@ export async function uploadMarkdown(
   return request<ImportResult>('/api/article/import', { method: 'POST', body: form });
 }
 
+export interface BulkDeleteResult {
+  success: boolean;
+  total_count: number;
+  deleted_count: number;
+  failed_count: number;
+  results: Array<{ file_path: string; success: boolean; message?: string | null }>;
+}
+
+export async function bulkDeleteArticles(filePaths: string[]): Promise<BulkDeleteResult> {
+  return post<BulkDeleteResult>('/api/article/delete/bulk', { file_paths: filePaths });
+}
+
 // ============ TTS 语音播报 ============
 
 export interface TTSStatus {

@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, RefreshCw, Plus, Upload, FileUp, Tag, FolderOpen, Calendar, Clock, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, RefreshCw, Plus, Upload, FileUp, Tag, FolderOpen, Calendar, Clock, FileText, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { toast } from '../utils/toast';
-import { get, post, uploadMarkdown } from '../utils/api';
+import { bulkDeleteArticles, get, post, uploadMarkdown } from '../utils/api';
 import { useEvents } from '../hooks/useEvents';
 import { normalizePostsResponse, type RawPostsResponse } from '../utils/posts';
 import type { Post, Tag as TagType, Category } from '../types';
@@ -18,8 +18,9 @@ export default function Posts() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [filters, setFilters] = useState({ query: '', category: '', tag: '' });
   const [selectedPosts, setSelectedPosts] = useState<Set<string>>(new Set());
-  const [selectAll, setSelectAll] = useState(false);
   const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const selectAll = posts.length > 0 && posts.every((post) => selectedPosts.has(post.path));
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -210,11 +211,10 @@ export default function Posts() {
     } else {
       setSelectedPosts(new Set(posts.map((p) => p.path)));
     }
-    setSelectAll(!selectAll);
   }
 
   async function bulkPublish() {
-    if (selectedPosts.size === 0) return;
+    if (selectedPosts.size === 0 || bulkDeleting) return;
     setBulkPublishing(true);
     try {
       const file_paths = Array.from(selectedPosts);
@@ -224,7 +224,6 @@ export default function Posts() {
         toast(`批量发布完成：${successCount}/${file_paths.length} 成功`);
         await loadPosts();
         setSelectedPosts(new Set());
-        setSelectAll(false);
       } else {
         toast('批量发布失败: ' + result.message);
       }
@@ -232,6 +231,27 @@ export default function Posts() {
       toast('批量发布失败');
     } finally {
       setBulkPublishing(false);
+    }
+  }
+
+  async function bulkDelete() {
+    if (selectedPosts.size === 0 || bulkPublishing) return;
+    if (!window.confirm(`确定要永久删除选中的 ${selectedPosts.size} 篇文章吗？此操作无法撤销。`)) return;
+
+    setBulkDeleting(true);
+    try {
+      const result = await bulkDeleteArticles(Array.from(selectedPosts));
+      await Promise.all([loadPosts(), loadFilters()]);
+      setSelectedPosts(new Set());
+      if (result.success) {
+        toast(`成功删除 ${result.deleted_count} 篇文章`);
+      } else {
+        toast(`批量删除完成：${result.deleted_count} 篇成功，${result.failed_count} 篇失败`);
+      }
+    } catch (error) {
+      toast(error instanceof Error ? `批量删除失败：${error.message}` : '批量删除失败');
+    } finally {
+      setBulkDeleting(false);
     }
   }
 
@@ -352,11 +372,19 @@ export default function Posts() {
               </div>
               <button
                 onClick={bulkPublish}
-                disabled={selectedPosts.size === 0 || bulkPublishing}
+                disabled={selectedPosts.size === 0 || bulkPublishing || bulkDeleting}
                 className="btn btn-primary"
               >
                 <Upload className="w-4 h-4" />
                 {bulkPublishing ? '批量发布中...' : `批量发布 (${selectedPosts.size})`}
+              </button>
+              <button
+                onClick={bulkDelete}
+                disabled={selectedPosts.size === 0 || bulkDeleting || bulkPublishing}
+                className="btn btn-danger"
+              >
+                <Trash2 className="w-4 h-4" />
+                {bulkDeleting ? '批量删除中...' : `批量删除 (${selectedPosts.size})`}
               </button>
             </div>
 

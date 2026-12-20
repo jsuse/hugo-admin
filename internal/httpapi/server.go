@@ -110,6 +110,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/article/status/bulk", s.handleArticleStatusBulk)
 	m.HandleFunc("POST /api/article/publish", s.handleArticlePublish)
 	m.HandleFunc("POST /api/article/publish/bulk", s.handleArticlePublishBulk)
+	m.HandleFunc("POST /api/article/delete/bulk", s.handleArticleDeleteBulk)
 	m.HandleFunc("GET /api/server/status", s.handleServerStatus)
 	m.HandleFunc("POST /api/server/start", s.handleServerStart)
 	m.HandleFunc("POST /api/server/stop", s.handleServerStop)
