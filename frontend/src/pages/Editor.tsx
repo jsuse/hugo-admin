@@ -23,7 +23,7 @@ import {
   PanelRightOpen,
   PanelRightClose,
 } from 'lucide-react';
-import { toast } from '../utils/toast';
+import { toast, updateToast } from '../utils/toast';
 import { get, post } from '../utils/api';
 import {
   generateArticleTTS,
@@ -625,10 +625,10 @@ export default function Editor() {
     }
     if (!confirm('确定要发布这篇文章吗？发布后将无法撤销草稿状态。')) return;
     setPublishing(true);
+    toast('发布成功，翻译中...', { persistent: true });
     try {
       const data = await post<{ success: boolean; message?: string }>('/api/article/publish', { file_path: currentFile });
       if (data.success) {
-        toast('发布成功');
         setIsPublished(true);
         await loadFile();
       } else {
@@ -977,6 +977,29 @@ export default function Editor() {
       socket.off('tts.done', onDone);
       socket.off('tts.failed', onFailed);
       socket.off('tts.conflict', onConflict);
+    };
+  }, [eventsRef]);
+
+  // 发布后的翻译进度（SSE：translate.progress / translate.done / translate.failed）
+  useEffect(() => {
+    const socket = eventsRef.current;
+    if (!socket) return;
+    const onProgress = (d: { percent?: number; message?: string }) => {
+      updateToast(`翻译中 ${d.percent ?? 0}% - ${d.message || '处理中...'}`, { persistent: true });
+    };
+    const onDone = (d: { message?: string }) => {
+      toast(d.message || '翻译完成，英文版已生成');
+    };
+    const onFailed = (d: { message?: string }) => {
+      toast('翻译失败: ' + (d.message || '未知错误'));
+    };
+    socket.on('translate.progress', onProgress);
+    socket.on('translate.done', onDone);
+    socket.on('translate.failed', onFailed);
+    return () => {
+      socket.off('translate.progress', onProgress);
+      socket.off('translate.done', onDone);
+      socket.off('translate.failed', onFailed);
     };
   }, [eventsRef]);
 
