@@ -5,6 +5,7 @@ import { toast } from '../utils/toast';
 import { get, post, uploadMarkdown } from '../utils/api';
 import { useEvents } from '../hooks/useEvents';
 import { normalizePostsResponse, type RawPostsResponse } from '../utils/posts';
+import { bulkPublishResultFromError, canBulkPublish, formatBulkPublishMessage, type BulkPublishResult } from '../utils/bulkPublish';
 import type { Post, Tag as TagType, Category } from '../types';
 
 export default function Posts() {
@@ -208,7 +209,7 @@ export default function Posts() {
     if (selectAll) {
       setSelectedPosts(new Set());
     } else {
-      setSelectedPosts(new Set(posts.map((p) => p.path)));
+      setSelectedPosts(new Set(posts.filter(canBulkPublish).map((p) => p.path)));
     }
     setSelectAll(!selectAll);
   }
@@ -218,18 +219,26 @@ export default function Posts() {
     setBulkPublishing(true);
     try {
       const file_paths = Array.from(selectedPosts);
-      const result = await post<{ success: boolean; results?: Array<{ path: string; success: boolean; message?: string }>; message?: string }>('/api/article/publish/bulk', { file_paths });
-      if (result.success && result.results) {
-        const successCount = result.results.filter((r) => r.success).length;
-        toast(`批量发布完成：${successCount}/${file_paths.length} 成功`);
-        await loadPosts();
-        setSelectedPosts(new Set());
-        setSelectAll(false);
-      } else {
-        toast('批量发布失败: ' + result.message);
+      let result: BulkPublishResult;
+      try {
+        result = await post<BulkPublishResult>('/api/article/publish/bulk', { file_paths });
+      } catch (error) {
+        const apiResult = bulkPublishResultFromError(error);
+        if (!apiResult) {
+          toast(`批量发布失败：${error instanceof Error ? error.message : String(error)}`);
+          return;
+        }
+        result = apiResult;
       }
-    } catch {
-      toast('批量发布失败');
+      if (!result.results) {
+        toast(`批量发布失败：${result.message || result.error || '服务器未返回逐篇发布结果'}`);
+        return;
+      }
+      const failedItems = result.results.filter((item) => !item.success);
+      toast(formatBulkPublishMessage(result, file_paths.length));
+      await loadPosts();
+      setSelectedPosts(new Set(failedItems.map((item) => item.file_path)));
+      setSelectAll(false);
     } finally {
       setBulkPublishing(false);
     }
@@ -343,11 +352,11 @@ export default function Posts() {
                   id="select-all"
                   checked={selectAll}
                   onChange={toggleSelectAll}
-                  disabled={posts.length === 0}
+                  disabled={!posts.some(canBulkPublish)}
                   className="h-5 w-5 border-[#e4e4e7] rounded text-blue-600 focus:ring-2 focus:ring-[#d4d4d8]"
                 />
                 <label htmlFor="select-all" className="text-sm font-medium text-[#3f3f46] cursor-pointer">
-                  全选 ({selectedPosts.size} / {posts.length})
+                  全选 ({selectedPosts.size} / {posts.filter(canBulkPublish).length})
                 </label>
               </div>
               <button
@@ -375,6 +384,7 @@ export default function Posts() {
                         type="checkbox"
                         checked={selectedPosts.has(post.path)}
                         onChange={() => togglePostSelection(post.path)}
+                        disabled={!canBulkPublish(post)}
                         className="h-5 w-5 border-[#e4e4e7] rounded text-blue-600 focus:ring-2 focus:ring-[#d4d4d8]"
                       />
                     </div>

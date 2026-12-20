@@ -2,6 +2,18 @@ import type { Theme } from '../types';
 
 const API_BASE = '';
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data?: unknown;
+
+  constructor(message: string, status: number, data?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
+
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
   // Only set Content-Type for non-FormData bodies
@@ -21,13 +33,21 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
   }
 
   if (!response.ok) {
+    let data: unknown;
     try {
-      const error = await response.json();
-      throw new Error(error.message || `HTTP ${response.status}`);
-    } catch (e) {
-      if (e instanceof Error && e.message !== `HTTP ${response.status}`) throw e;
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`, { cause: e });
+      data = await response.json();
+    } catch {
+      data = undefined;
     }
+    const errorData = data && typeof data === 'object'
+      ? data as { message?: unknown; error?: unknown }
+      : undefined;
+    const message = typeof errorData?.message === 'string'
+      ? errorData.message
+      : typeof errorData?.error === 'string'
+        ? errorData.error
+        : `HTTP ${response.status}: ${response.statusText}`;
+    throw new ApiError(message, response.status, data);
   }
 
   return response.json() as Promise<T>;
