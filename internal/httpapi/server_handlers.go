@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -39,18 +40,26 @@ func (s *Server) runTranslateHook() {
 				emit("translate.failed", map[string]any{"message": "翻译服务异常，请查看服务端日志"})
 			}
 		}()
+		// 整个 hook 有硬超时：外部命令（sync/translate/hugo）任一卡住时，
+		// 超时后命令返回错误走失败分支，确保一定发出 translate.done/failed
+		// 终止事件，前端常驻的“翻译中”Toast 才不会永远挂着。
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
 		emit("translate.progress", map[string]any{"stage": "sync", "percent": 5, "message": "正在同步文章..."})
-		if out, err := exec.Command("bash", filepath.Join(root, "scripts", "sync-posts.sh")).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, "bash", filepath.Join(root, "scripts", "sync-posts.sh")).CombinedOutput(); err != nil {
 			log.Printf("sync hook failed (dir=%s): %v: %s", root, err, out)
 		} else if len(out) > 0 {
 			log.Printf("sync hook done (dir=%s): %s", root, out)
 		}
 		emit("translate.progress", map[string]any{"stage": "translating", "percent": 30, "message": "翻译中，请稍候（可能需要 1-2 分钟）..."})
-		cmd := exec.Command("npm", "run", "translate")
+		cmd := exec.CommandContext(ctx, "npm", "run", "translate")
 		cmd.Dir = root
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			msg := extractTranslateError(string(out))
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				msg = "翻译超时（超过 15 分钟未完成），请稍后重试或检查翻译服务"
+			}
 			log.Printf("translate hook failed (dir=%s): %v: %s", root, err, out)
 			emit("translate.failed", map[string]any{"message": msg})
 			return
@@ -58,7 +67,7 @@ func (s *Server) runTranslateHook() {
 		log.Printf("translate hook done (dir=%s): %s", root, out)
 		emit("translate.progress", map[string]any{"stage": "building", "percent": 85, "message": "正在重建站点..."})
 		// 重新构建站点，让新发布/新生成的英文版立即可见。
-		build := exec.Command("hugo", "--gc", "--cleanDestinationDir")
+		build := exec.CommandContext(ctx, "hugo", "--gc", "--cleanDestinationDir")
 		build.Dir = root
 		buildOut, buildErr := build.CombinedOutput()
 		if buildErr != nil {
