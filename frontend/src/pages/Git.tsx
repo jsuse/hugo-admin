@@ -135,10 +135,10 @@ export default function Git() {
         // 成功：刷新 status + pushes(回到第一页)
         await Promise.all([loadStatus(), loadPushes(1)]);
       } else {
-        setPushError(res.message || '推送失败');
+        setPushError(res.message || '更新站点失败');
       }
     } catch (e) {
-      setPushError(e instanceof Error ? e.message : '推送失败');
+      setPushError(e instanceof Error ? e.message : '更新站点失败');
     } finally {
       setPushing(false);
     }
@@ -307,7 +307,7 @@ function StatusView({
               className="btn btn-primary"
             >
               <Upload className={`w-4 h-4 ${pushing ? 'animate-pulse' : ''}`} />
-              {pushing ? '推送中...' : '推送'}
+              {pushing ? '更新中...' : '更新站点'}
             </button>
           </div>
         </div>

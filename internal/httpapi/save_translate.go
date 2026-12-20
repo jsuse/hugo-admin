@@ -15,8 +15,8 @@ import (
 )
 
 // 保存文章后自动更新英文稿：去抖合并连续保存，后台先同步新建文章目录，
-// 再跑翻译脚本（npm run translate，按哈希只译变更文件）。
-// 不重建站点、不提交 Git；编辑器在目录同步后切换到返回的新路径。
+// 再跑翻译脚本（npm run translate，按哈希只译变更文件），最后重建 Hugo 站点。
+// 保存流程不执行 Git 操作；编辑器在目录同步后切换到返回的新路径。
 
 const (
 	saveTranslateDebounce = 5 * time.Second
@@ -219,5 +219,22 @@ func (q *saveTranslateQueue) run() {
 	if len(out) > 0 {
 		log.Printf("save translate done (dir=%s): %s", q.root, out)
 	}
-	emit("translate.done", map[string]any{"percent": 100, "message": "英文稿已更新"})
+
+	emit("translate.progress", map[string]any{"stage": "building", "percent": 85, "message": "正在更新站点..."})
+	build := exec.CommandContext(ctx, "hugo", "--gc", "--cleanDestinationDir")
+	build.Dir = q.root
+	buildOut, buildErr := build.CombinedOutput()
+	if buildErr != nil {
+		msg := "站点更新失败，请查看服务端日志"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			msg = "站点更新超时（超过 15 分钟未完成），请稍后重试"
+		}
+		log.Printf("save site build failed (dir=%s): %v: %s", q.root, buildErr, buildOut)
+		emit("translate.failed", map[string]any{"stage": "building", "message": msg})
+		return
+	}
+	if len(buildOut) > 0 {
+		log.Printf("save site build done (dir=%s): %s", q.root, buildOut)
+	}
+	emit("translate.done", map[string]any{"percent": 100, "message": "英文稿已更新，站点已重建"})
 }

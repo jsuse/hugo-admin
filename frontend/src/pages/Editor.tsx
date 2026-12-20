@@ -654,10 +654,10 @@ export default function Editor() {
     if (!confirm('确定要发布这篇文章吗？发布后将无法撤销草稿状态。')) return;
     setPublishing(true);
     try {
-      const data = await post<{ success: boolean; message?: string }>('/api/article/publish', { file_path: currentFile });
+      const data = await post<{ success: boolean; message?: string; commit_error?: string }>('/api/article/publish', { file_path: currentFile });
       if (data.success) {
         setIsPublished(true);
-        toast('发布成功');
+        toast(data.commit_error ? `发布成功，但本地提交失败：${data.commit_error}` : '发布成功');
         await loadFile();
       } else {
         toast('发布失败: ' + data.message);
@@ -1013,16 +1013,18 @@ export default function Editor() {
     const socket = eventsRef.current;
     if (!socket) return;
     const onProgress = (d: { stage?: string; percent?: number; message?: string }) => {
-      updateToast(`翻译中 ${d.percent ?? 0}% - ${d.message || '处理中...'}`, { persistent: true });
+      const label = d.stage === 'building' ? '站点更新中' : '翻译中';
+      updateToast(`${label} ${d.percent ?? 0}% - ${d.message || '处理中...'}`, { persistent: true });
       if (d.stage && d.stage !== 'sync') navigateToSyncedFile();
     };
     const onDone = (d: { message?: string }) => {
       navigateToSyncedFile();
       toast(d.message || '翻译完成，英文版已生成');
     };
-    const onFailed = (d: { message?: string }) => {
+    const onFailed = (d: { stage?: string; message?: string }) => {
       cancelSyncNavigation();
-      toast('翻译失败: ' + (d.message || '未知错误'));
+      const label = d.stage === 'building' ? '站点更新失败' : '翻译失败';
+      toast(`${label}: ${d.message || '未知错误'}`);
     };
     socket.on('translate.progress', onProgress);
     socket.on('translate.done', onDone);

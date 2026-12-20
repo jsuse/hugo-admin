@@ -86,6 +86,7 @@ docker run -p 5050:5050 -v ~/.hugo-admin:/root/.hugo-admin -v ~/.hugo-admin/data
 | `ADMIN_UI_DIR` | `admin-ui` | Built frontend assets directory |
 | `HUGO_PRE_START_CMD` | empty | Hook command run via the platform shell in `HUGO_ROOT` before starting the Hugo server (e.g. translation sync); its output goes to the server log and failure aborts the start. Do not wrap the whole command in outer quotes under Windows `cmd /C` |
 | `HUGO_PRE_PUBLISH_CMD` | empty | Hook command run in the repo root before system publish (`/api/publish/system`) and push; failure aborts the publish. System publish commits hook-generated files; a plain push does not include uncommitted hook output |
+| `HUGO_SITE_BUILD_CMD` | `hugo --gc --cleanDestinationDir` | Site build hook run in the repo root by Git-page “更新站点”; after the build, all workspace changes are staged with `git add -A`, committed locally and pushed |
 | `AI_API_KEY` | — | AI provider key fallback; can also be set in Settings → AI. Shared by frontmatter, selection assist, rewrite and chat. `DEEPSEEK_API_KEY` is accepted as a v2-compatible fallback |
 | `AI_BASE_URL` / `AI_MODEL` | DeepSeek defaults | Initial AI provider settings written to `.admin/settings.json` |
 | `OPENROUTER_API_KEY` | — | Cover image generation |

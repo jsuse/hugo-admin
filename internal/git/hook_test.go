@@ -105,11 +105,15 @@ func TestPushRunsPrePublishHook(t *testing.T) {
 	if !strings.HasPrefix(msg, "推送成功到 origin/main") {
 		t.Fatalf("message = %q", msg)
 	}
-	if !strings.Contains(msg, "未提交改动") {
-		t.Fatalf("钩子产生未提交改动时应有提示: %q", msg)
+	if strings.Contains(msg, "未提交改动") {
+		t.Fatalf("钩子产物已提交时不应再提示未提交改动: %q", msg)
 	}
 	if _, err := os.Stat(filepath.Join(repoDir, "push-hook.txt")); err != nil {
 		t.Fatalf("钩子未在仓库根执行: %v", err)
+	}
+	files := runGitT(t, repoDir, "show", "--name-only", "--pretty=format:", "HEAD")
+	if !strings.Contains(files, "push-hook.txt") {
+		t.Fatalf("钩子产物未进入提交: %q", files)
 	}
 }
 
@@ -129,5 +133,45 @@ func TestPushHookFailureAborts(t *testing.T) {
 	t.Setenv("HUGO_PRE_PUBLISH_CMD", "")
 	if ok, _ := svc.Push("origin", "", false); !ok {
 		t.Fatal("清空钩子后推送应成功")
+	}
+}
+func TestPushBuildsCommitsAndPushesSite(t *testing.T) {
+	repoDir, bareDir := setupRepo(t)
+	svc, _ := New(repoDir, nil)
+	t.Setenv("HUGO_PRE_PUBLISH_CMD", "")
+	t.Setenv("HUGO_SITE_BUILD_CMD", "mkdir -p public && printf updated > public/site.txt")
+
+	ok, msg := svc.Push("origin", "", false)
+	if !ok {
+		t.Fatalf("push = %v %q", ok, msg)
+	}
+	if subject := strings.TrimSpace(runGitT(t, repoDir, "log", "-1", "--pretty=%s")); subject != "update: 更新站点" {
+		t.Fatalf("提交信息 = %q", subject)
+	}
+	if content := runGitT(t, repoDir, "show", "HEAD:public/site.txt"); content != "updated" {
+		t.Fatalf("本地站点产物 = %q", content)
+	}
+	if content := runGitT(t, bareDir, "show", "HEAD:public/site.txt"); content != "updated" {
+		t.Fatalf("远程站点产物 = %q", content)
+	}
+}
+
+func TestPushSiteBuildFailureAborts(t *testing.T) {
+	repoDir, bareDir := setupRepo(t)
+	svc, _ := New(repoDir, nil)
+	repoBefore := headOrEmpty(t, repoDir)
+	bareBefore := headOrEmpty(t, bareDir)
+	t.Setenv("HUGO_PRE_PUBLISH_CMD", "")
+	t.Setenv("HUGO_SITE_BUILD_CMD", "exit 9")
+
+	ok, msg := svc.Push("origin", "", false)
+	if ok || !strings.Contains(msg, "站点构建失败") || !strings.Contains(msg, "退出码 9") {
+		t.Fatalf("push = %v %q", ok, msg)
+	}
+	if got := headOrEmpty(t, repoDir); got != repoBefore {
+		t.Fatalf("repo HEAD 不应变化: %q -> %q", repoBefore, got)
+	}
+	if got := headOrEmpty(t, bareDir); got != bareBefore {
+		t.Fatalf("bare HEAD 不应变化: %q -> %q", bareBefore, got)
 	}
 }

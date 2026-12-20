@@ -14,6 +14,7 @@ import (
 // Python 契约测试与 Go 回放构造完全相同的序列。
 func setupRepo(t *testing.T) (repoDir, bareDir string) {
 	t.Helper()
+	t.Setenv("HUGO_SITE_BUILD_CMD", "true")
 	base := t.TempDir()
 	repoDir = filepath.Join(base, "repo")
 	bareDir = filepath.Join(base, "remote.git")

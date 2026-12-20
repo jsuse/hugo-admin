@@ -16,6 +16,8 @@ export interface BulkPublishResult {
   results?: BulkPublishItem[];
   message?: string;
   error?: string;
+  commit_hash?: string;
+  commit_error?: string;
 }
 
 export function bulkPublishResultFromError(error: unknown): BulkPublishResult | null {
@@ -34,5 +36,6 @@ export function formatBulkPublishMessage(result: BulkPublishResult, totalCount: 
     .map((item) => `${item.file_path}: ${item.message || '未知错误'}`)
     .join('；');
   const remaining = failedItems.length > 3 ? `；另有 ${failedItems.length - 3} 篇失败` : '';
-  return `${summary}${details ? `；${details}` : ''}${remaining}`;
+  const commitError = result.commit_error ? `；本地提交失败：${result.commit_error}` : '';
+  return `${summary}${details ? `；${details}` : ''}${remaining}${commitError}`;
 }

@@ -597,7 +597,7 @@ export default function SettingsPage() {
                   <span>
                     <span className="block text-sm font-medium text-[#3f3f46]">保存文章后自动更新英文稿</span>
                     <span className="mt-1 block text-xs text-[#52525b]">
-                      保存中文文章后后台增量翻译对应英文稿，仅处理变更文件，不重建站点、不提交 Git。关闭后不自动翻译。
+                      保存中文文章后后台增量翻译对应英文稿并重建站点，仅处理变更文件，不执行 Git 操作。关闭后不自动翻译。
                     </span>
                   </span>
                 </label>

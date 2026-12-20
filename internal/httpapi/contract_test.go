@@ -93,11 +93,14 @@ var envFieldIgnores = map[string][]string{
 		"status.file_path", "status.frontmatter", "status.last_published", // frontmatter 日期序列化两边不同；last_published 为发布时刻
 	},
 	"POST /api/article/status/bulk": {"results[].status.file_path", "results[].status.frontmatter"},
-	"POST /api/article/publish":     {"published_at", "operation_id", "error"},
+	"POST /api/article/publish":     {"published_at", "operation_id", "error", "commit_hash", "commit_error"},
 	"POST /api/article/publish/bulk": {
-		"operation_id", "results[].message", "results[].published_at",
+		"operation_id", "results[].message", "results[].published_at", "commit_hash", "commit_error",
 	},
-	"GET /api/git/pushes": {"pushes[].pushed_at", "pushes[].pushed_at_iso"},
+	"POST /api/publish/system": {
+		"steps.check_status.staged", "steps.check_status.unstaged", "steps.check_status.untracked",
+	},
+	"GET /api/git/pushes": {"pushes[].pushed_at", "pushes[].pushed_at_iso", "pushes[].from_sha", "pushes[].to_sha", "pushes[].commit_message"},
 	"GET /api/ai/sessions": {
 		"sessions[].session_id", "sessions[].created_at", "sessions[].updated_at",
 	},

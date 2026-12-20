@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/sun-praise/hugo-admin/v3/internal/git"
 	"github.com/sun-praise/hugo-admin/v3/internal/posts"
 )
 
@@ -68,6 +71,22 @@ func (s *Server) handleArticleStatusBulk(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+func (s *Server) commitPublishedContent() (string, string) {
+	if s.gitSvc == nil {
+		return "", ""
+	}
+	result, err := s.gitSvc.CommitPublishedContent(s.cfg.ContentDir)
+	if errors.Is(err, git.ErrNothingToCommit) {
+		return "", ""
+	}
+	if err != nil {
+		log.Printf("publish commit failed (dir=%s): %v", s.cfg.HugoRoot, err)
+		return "", err.Error()
+	}
+	log.Printf("publish commit done (dir=%s, hash=%s)", s.cfg.HugoRoot, result.Hash)
+	return result.Hash, ""
+}
+
 // POST /api/article/publish {file_path}
 func (s *Server) handleArticlePublish(w http.ResponseWriter, r *http.Request) {
 	data := jsonDict(r)
@@ -80,14 +99,22 @@ func (s *Server) handleArticlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	ok, message, operationID := posts.PublishArticle(s.cfg.ContentDir, filePath)
 	if ok {
-		writeJSON(w, http.StatusOK, map[string]any{
+		commitHash, commitError := s.commitPublishedContent()
+		response := map[string]any{
 			"success":              true,
 			"message":              message,
 			"operation_id":         operationID,
 			"article_path":         filePath,
 			"draft_status_changed": true,
 			"published_at":         time.Now().Format("2006-01-02T15:04:05.999999") + "Z",
-		})
+		}
+		if commitHash != "" {
+			response["commit_hash"] = commitHash
+		}
+		if commitError != "" {
+			response["commit_error"] = commitError
+		}
+		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	code := http.StatusBadRequest
@@ -122,6 +149,15 @@ func (s *Server) handleArticlePublishBulk(w http.ResponseWriter, r *http.Request
 
 	failed := result["failed_count"].(int)
 	published := result["published_count"].(int)
+	if published > 0 {
+		commitHash, commitError := s.commitPublishedContent()
+		if commitHash != "" {
+			result["commit_hash"] = commitHash
+		}
+		if commitError != "" {
+			result["commit_error"] = commitError
+		}
+	}
 	status := http.StatusOK
 	switch {
 	case result["success"] == true || failed == 0:

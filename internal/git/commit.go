@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -78,6 +79,19 @@ func (s *Service) Diff(opts DiffOptions) (string, error) {
 	return stdout, nil
 }
 
+// CommitPublishedContent 提交发布产生的内容与增量翻译状态，不带入其他代码改动。
+func (s *Service) CommitPublishedContent(contentDir string) (CommitResult, error) {
+	rel, err := filepath.Rel(s.repoPath, contentDir)
+	if err != nil {
+		return CommitResult{}, err
+	}
+	paths := []string{filepath.ToSlash(rel)}
+	if _, err := os.Stat(filepath.Join(s.repoPath, "translation-state.json")); err == nil {
+		paths = append(paths, "translation-state.json")
+	}
+	return s.CommitChanges("publish: 发布文章并更新翻译状态", paths)
+}
+
 // CommitChanges 暂存并提交。paths 为空 = 暂存全部改动（git add -A，与
 // PublishSystem 一致）；否则只提交指定路径（git commit --only），其余已
 // 暂存内容保持原样。没有可提交的改动时返回 ErrNothingToCommit。
@@ -140,7 +154,8 @@ func (s *Service) CommitChanges(message string, paths []string) (CommitResult, e
 // commitError 把 git commit 的失败输出转成错误；"nothing to commit" 归一为
 // ErrNothingToCommit（其余失败原样带出 stderr，供调用方转述）。
 func commitError(stdout, stderr string) error {
-	if strings.Contains(stdout, "nothing to commit") || strings.Contains(stderr, "nothing to commit") {
+	if strings.Contains(stdout, "nothing to commit") || strings.Contains(stderr, "nothing to commit") ||
+		strings.Contains(stdout, "nothing added to commit") || strings.Contains(stderr, "nothing added to commit") {
 		return ErrNothingToCommit
 	}
 	if msg := strings.TrimSpace(stderr); msg != "" {

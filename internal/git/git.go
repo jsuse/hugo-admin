@@ -4,6 +4,7 @@
 package git
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -215,23 +216,59 @@ func validBranchName(branch string) bool {
 	return true
 }
 
-// Push 对齐 push：branch 为空用当前分支，成败都记录推送历史（db 注入时）。
-// remote / branch 来自请求，先按字面量校验再放在 -- 之后，避免被当成选项
-// 或 refspec（如 branch="--force"、"main:other"）。
-// Push 对外推送：先执行发布前钩子 HUGO_PRE_PUBLISH_CMD（若配置）再推送。
-// 钩子生成但尚未提交的改动不会被普通推送包含，成功后附带提示。
+// Push 对外推送：先执行发布前钩子与站点构建，再执行 git add -A、创建本地提交并推送。
 func (s *Service) Push(remote, branch string, setUpstream bool) (bool, string) {
+	if !s.IsGitRepo() {
+		return false, "当前目录不是有效的 git 仓库"
+	}
+	if !validRemoteName(remote) {
+		return false, fmt.Sprintf("远端名不合法: %q", remote)
+	}
+	if branch != "" && !validBranchName(branch) {
+		return false, fmt.Sprintf("分支名不合法: %q", branch)
+	}
 	configured, hookOK, hookMsg := s.runPublishHook()
 	if configured && !hookOK {
 		return false, hookMsg
 	}
-	ok, msg := s.pushCore(remote, branch, setUpstream)
-	if ok && configured {
-		if st := s.GetStatus(); st["has_changes"] == true {
-			msg += "（注意：工作区有未提交改动，含钩子生成内容，请使用系统发布提交）"
-		}
+	if buildOK, buildMsg := s.runSiteBuildHook(); !buildOK {
+		return false, buildMsg
 	}
-	return ok, msg
+	_, err := s.CommitChanges("update: 更新站点", nil)
+	if err != nil && !errors.Is(err, ErrNothingToCommit) {
+		return false, "站点提交失败: " + err.Error()
+	}
+	return s.pushCore(remote, branch, setUpstream)
+}
+
+func (s *Service) runSiteBuildHook() (bool, string) {
+	command := strings.TrimSpace(os.Getenv("HUGO_SITE_BUILD_CMD"))
+	if command == "" {
+		command = "hugo --gc --cleanDestinationDir"
+	}
+	s.hookMu.Lock()
+	defer s.hookMu.Unlock()
+	var tail []string
+	code, err := hook.Run(s.repoPath, command, func(line string) {
+		tail = append(tail, line)
+		if len(tail) > 3 {
+			tail = tail[len(tail)-3:]
+		}
+	})
+	if err == nil {
+		return true, "站点构建成功"
+	}
+	detail := strings.Join(tail, " | ")
+	if detail == "" && code < 0 {
+		detail = err.Error()
+	}
+	if detail == "" {
+		detail = "无输出"
+	}
+	if code < 0 {
+		return false, "站点构建失败: " + detail
+	}
+	return false, fmt.Sprintf("站点构建失败（退出码 %d）: %s", code, detail)
 }
 
 // runPublishHook 在仓库根执行 HUGO_PRE_PUBLISH_CMD；未配置时 configured=false。

@@ -41,6 +41,18 @@ describe('批量发布结果', () => {
     );
   });
 
+  it('发布成功后显示本地提交失败原因', () => {
+    const result: BulkPublishResult = {
+      success: true,
+      results: [{ file_path: 'post/draft.md', success: true, message: null }],
+      commit_error: '提交失败: 测试错误',
+    };
+
+    expect(formatBulkPublishMessage(result, 1)).toBe(
+      '批量发布完成：1/1 成功；本地提交失败：提交失败: 测试错误',
+    );
+  });
+
   it('失败较多时限制提示长度并给出剩余数量', () => {
     const result: BulkPublishResult = {
       success: false,
