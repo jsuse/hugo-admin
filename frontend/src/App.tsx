@@ -10,6 +10,7 @@ import Loading from './components/Loading';
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Posts = lazy(() => import('./pages/Posts'));
+const Trash = lazy(() => import('./pages/Trash'));
 const Editor = lazy(() => import('./pages/Editor'));
 const Server = lazy(() => import('./pages/Server'));
 const Git = lazy(() => import('./pages/Git'));
@@ -28,6 +29,7 @@ function App() {
           <Route path="/" element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="posts" element={<Posts />} />
+            <Route path="trash" element={<Trash />} />
             <Route path="editor" element={<Editor />} />
             <Route path="editor/:filePath/*" element={<Editor />} />
             <Route path="server" element={<Server />} />

@@ -133,6 +133,30 @@ func (s *Server) handleArticlePublishBulk(w http.ResponseWriter, r *http.Request
 	writeJSON(w, status, result)
 }
 
+// POST /api/article/delete/bulk {file_paths}：兼容原批量删除入口，实际仅移至回收站。
+func (s *Server) handleArticleDeleteBulk(w http.ResponseWriter, r *http.Request) {
+	data := jsonDict(r)
+	pathsAny, has := data["file_paths"].([]any)
+	if !has || len(pathsAny) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"success": false, "message": "file_paths 必须是非空数组",
+		})
+		return
+	}
+	paths := make([]string, 0, len(pathsAny))
+	for _, p := range pathsAny {
+		filePath, ok := p.(string)
+		if !ok || strings.TrimSpace(filePath) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"success": false, "message": "file_paths 中的文章路径必须是非空字符串",
+			})
+			return
+		}
+		paths = append(paths, filePath)
+	}
+	writeJSON(w, http.StatusOK, posts.BulkTrashArticles(s.cfg.ContentDir, paths))
+}
+
 // GET /api/server/status
 func (s *Server) handleServerStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.hugo.Status())

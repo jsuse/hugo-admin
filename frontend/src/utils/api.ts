@@ -1,6 +1,18 @@
-import type { Theme } from '../types';
+import type { Theme, TrashPost } from '../types';
 
 const API_BASE = '';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data?: unknown;
+
+  constructor(message: string, status: number, data?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
+}
 
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {};
@@ -21,13 +33,21 @@ export async function request<T>(url: string, options?: RequestInit): Promise<T>
   }
 
   if (!response.ok) {
+    let data: unknown;
     try {
-      const error = await response.json();
-      throw new Error(error.message || `HTTP ${response.status}`);
-    } catch (e) {
-      if (e instanceof Error && e.message !== `HTTP ${response.status}`) throw e;
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`, { cause: e });
+      data = await response.json();
+    } catch {
+      data = undefined;
     }
+    const errorData = data && typeof data === 'object'
+      ? data as { message?: unknown; error?: unknown }
+      : undefined;
+    const message = typeof errorData?.message === 'string'
+      ? errorData.message
+      : typeof errorData?.error === 'string'
+        ? errorData.error
+        : `HTTP ${response.status}: ${response.statusText}`;
+    throw new ApiError(message, response.status, data);
   }
 
   return response.json() as Promise<T>;
@@ -82,6 +102,50 @@ export async function uploadMarkdown(
     form.append('generate_cover', String(opts.generate_cover));
   }
   return request<ImportResult>('/api/article/import', { method: 'POST', body: form });
+}
+
+export interface BulkTrashResult {
+  success: boolean;
+  total_count: number;
+  trashed_count: number;
+  failed_count: number;
+  results: Array<{ file_path: string; success: boolean; message?: string | null }>;
+}
+
+export interface TrashListResult {
+  success: boolean;
+  posts: TrashPost[];
+  total: number;
+}
+
+export interface TrashOperationResult {
+  success: boolean;
+  total_count: number;
+  restored_count?: number;
+  deleted_count?: number;
+  failed_count: number;
+  message?: string;
+  results?: Array<{ id: string; success: boolean; message?: string | null }>;
+}
+
+export async function bulkTrashArticles(filePaths: string[]): Promise<BulkTrashResult> {
+  return post<BulkTrashResult>('/api/article/delete/bulk', { file_paths: filePaths });
+}
+
+export async function getTrashPosts(): Promise<TrashListResult> {
+  return get<TrashListResult>('/api/article/trash');
+}
+
+export async function restoreTrashArticles(ids: string[]): Promise<TrashOperationResult> {
+  return post<TrashOperationResult>('/api/article/trash/restore', { ids });
+}
+
+export async function deleteTrashArticles(ids: string[]): Promise<TrashOperationResult> {
+  return post<TrashOperationResult>('/api/article/trash/delete', { ids });
+}
+
+export async function emptyTrash(): Promise<TrashOperationResult> {
+  return post<TrashOperationResult>('/api/article/trash/empty');
 }
 
 // ============ TTS 语音播报 ============

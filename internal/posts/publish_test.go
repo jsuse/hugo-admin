@@ -13,9 +13,11 @@ func seedPublishFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"post/draft.md":   "---\ntitle: 草稿\ndraft: true\ntags:\n  - go\n---\n\n草稿正文\n",
-		"post/live.md":    "---\ntitle: 已发布\ndraft: false\n---\n\n正文\n",
-		"post/nodraft.md": "---\ntitle: 无标记\n---\n\n无 draft 字段\n",
+		"post/draft.md":        "---\ntitle: 草稿\ndraft: true\ntags:\n  - go\n---\n\n草稿正文\n",
+		"post/live.md":         "---\ntitle: 已发布\ndraft: false\n---\n\n正文\n",
+		"post/nodraft.md":      "---\ntitle: 无标记\n---\n\n无 draft 字段\n",
+		"post/quoted-draft.md": "---\ntitle: 字符串草稿\ndraft: 'true'\n---\n\n草稿正文\n",
+		"post/quoted-live.md":  "---\ntitle: 字符串已发布\ndraft: 'false'\n---\n\n正文\n",
 	}
 	for rel, content := range files {
 		path := filepath.Join(dir, rel)
@@ -44,6 +46,16 @@ func TestGetPublishStatus(t *testing.T) {
 	}
 	if st["last_published"] != nil {
 		t.Fatalf("无 publishDate 时 last_published 应为 nil: %#v", st["last_published"])
+	}
+
+	st = GetPublishStatus(dir, "post/quoted-draft.md")
+	if st["is_draft"] != true || st["is_publishable"] != true {
+		t.Fatalf("字符串草稿状态 = %#v", st)
+	}
+
+	st = GetPublishStatus(dir, "post/quoted-live.md")
+	if st["is_draft"] != false || st["is_publishable"] != false {
+		t.Fatalf("字符串已发布状态 = %#v", st)
 	}
 
 	// draft 字段缺省 → 视为草稿
@@ -96,6 +108,24 @@ func TestPublishArticle(t *testing.T) {
 	ok, msg, _ = PublishArticle(dir, "post/none.md")
 	if ok || !strings.Contains(msg, "文件不存在") {
 		t.Fatalf("不存在 = %v %q", ok, msg)
+	}
+}
+
+func TestPublishArticleQuotedDraft(t *testing.T) {
+	dir := seedPublishFixture(t)
+
+	ok, msg, _ := PublishArticle(dir, "post/quoted-draft.md")
+	if !ok || msg != "文章发布成功" {
+		t.Fatalf("字符串草稿发布 = %v %q", ok, msg)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "post", "quoted-draft.md"))
+	if !strings.Contains(string(data), "draft: false") {
+		t.Fatalf("字符串草稿未切换为布尔值:\n%s", data)
+	}
+
+	ok, msg, _ = PublishArticle(dir, "post/quoted-live.md")
+	if ok || msg != "文章已经发布" {
+		t.Fatalf("字符串已发布文章重复发布 = %v %q", ok, msg)
 	}
 }
 

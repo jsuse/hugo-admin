@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Home,
   FileText,
+  Trash2,
   Edit3,
   Server,
   GitBranch,
@@ -27,6 +28,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { to: '/', icon: Home, label: '仪表板', end: true },
       { to: '/posts', icon: FileText, label: '文章管理' },
+      { to: '/trash', icon: Trash2, label: '文章回收站' },
       { to: '/editor', icon: Edit3, label: '编辑器' },
     ],
   },

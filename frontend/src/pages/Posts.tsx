@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, RefreshCw, Plus, Upload, FileUp, Tag, FolderOpen, Calendar, Clock, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, RefreshCw, Plus, Upload, FileUp, Tag, FolderOpen, Calendar, Clock, FileText, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { toast } from '../utils/toast';
-import { get, post, uploadMarkdown } from '../utils/api';
+import { bulkTrashArticles, get, post, uploadMarkdown } from '../utils/api';
 import { useEvents } from '../hooks/useEvents';
 import { normalizePostsResponse, type RawPostsResponse } from '../utils/posts';
+import { bulkPublishResultFromError, formatBulkPublishMessage, type BulkPublishResult } from '../utils/bulkPublish';
 import type { Post, Tag as TagType, Category } from '../types';
 
 export default function Posts() {
@@ -18,8 +19,9 @@ export default function Posts() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [filters, setFilters] = useState({ query: '', category: '', tag: '' });
   const [selectedPosts, setSelectedPosts] = useState<Set<string>>(new Set());
-  const [selectAll, setSelectAll] = useState(false);
   const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkTrashing, setBulkTrashing] = useState(false);
+  const selectAll = posts.length > 0 && posts.every((post) => selectedPosts.has(post.path));
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
@@ -210,28 +212,55 @@ export default function Posts() {
     } else {
       setSelectedPosts(new Set(posts.map((p) => p.path)));
     }
-    setSelectAll(!selectAll);
   }
 
   async function bulkPublish() {
-    if (selectedPosts.size === 0) return;
+    if (selectedPosts.size === 0 || bulkTrashing) return;
     setBulkPublishing(true);
     try {
       const file_paths = Array.from(selectedPosts);
-      const result = await post<{ success: boolean; results?: Array<{ path: string; success: boolean; message?: string }>; message?: string }>('/api/article/publish/bulk', { file_paths });
-      if (result.success && result.results) {
-        const successCount = result.results.filter((r) => r.success).length;
-        toast(`批量发布完成：${successCount}/${file_paths.length} 成功`);
-        await loadPosts();
-        setSelectedPosts(new Set());
-        setSelectAll(false);
-      } else {
-        toast('批量发布失败: ' + result.message);
+      let result: BulkPublishResult;
+      try {
+        result = await post<BulkPublishResult>('/api/article/publish/bulk', { file_paths });
+      } catch (error) {
+        const apiResult = bulkPublishResultFromError(error);
+        if (!apiResult) {
+          toast(`批量发布失败：${error instanceof Error ? error.message : String(error)}`);
+          return;
+        }
+        result = apiResult;
       }
-    } catch {
-      toast('批量发布失败');
+      if (!result.results) {
+        toast(`批量发布失败：${result.message || result.error || '服务器未返回逐篇发布结果'}`);
+        return;
+      }
+      const failedItems = result.results.filter((item) => !item.success);
+      toast(formatBulkPublishMessage(result, file_paths.length));
+      await loadPosts();
+      setSelectedPosts(new Set(failedItems.map((item) => item.file_path)));
     } finally {
       setBulkPublishing(false);
+    }
+  }
+
+  async function bulkTrash() {
+    if (selectedPosts.size === 0 || bulkPublishing) return;
+    if (!window.confirm(`确定将选中的 ${selectedPosts.size} 篇文章移至回收站吗？`)) return;
+
+    setBulkTrashing(true);
+    try {
+      const result = await bulkTrashArticles(Array.from(selectedPosts));
+      await Promise.all([loadPosts(), loadFilters()]);
+      setSelectedPosts(new Set());
+      if (result.success) {
+        toast(`已将 ${result.trashed_count} 篇文章移至回收站`);
+      } else {
+        toast(`移动完成：${result.trashed_count} 篇成功，${result.failed_count} 篇失败`);
+      }
+    } catch (error) {
+      toast(error instanceof Error ? `移至回收站失败：${error.message}` : '移至回收站失败');
+    } finally {
+      setBulkTrashing(false);
     }
   }
 
@@ -309,6 +338,10 @@ export default function Posts() {
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <h3 className="text-lg font-medium">共 {pagination.total} 篇文章</h3>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Link to="/trash" className="btn btn-ghost">
+                    <Trash2 className="w-4 h-4" />
+                    回收站
+                  </Link>
                   <button
                     onClick={refreshCache}
                     disabled={refreshing}
@@ -352,11 +385,19 @@ export default function Posts() {
               </div>
               <button
                 onClick={bulkPublish}
-                disabled={selectedPosts.size === 0 || bulkPublishing}
+                disabled={selectedPosts.size === 0 || bulkPublishing || bulkTrashing}
                 className="btn btn-primary"
               >
                 <Upload className="w-4 h-4" />
                 {bulkPublishing ? '批量发布中...' : `批量发布 (${selectedPosts.size})`}
+              </button>
+              <button
+                onClick={bulkTrash}
+                disabled={selectedPosts.size === 0 || bulkTrashing || bulkPublishing}
+                className="btn btn-ghost"
+              >
+                <Trash2 className="w-4 h-4" />
+                {bulkTrashing ? '正在移动...' : `移至回收站 (${selectedPosts.size})`}
               </button>
             </div>
 

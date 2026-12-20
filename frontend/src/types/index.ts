@@ -13,6 +13,11 @@ export interface Post {
   };
 }
 
+export interface TrashPost extends Post {
+  id: string;
+  deleted_at: string;
+}
+
 export interface Pagination {
   total: number;
   page: number;

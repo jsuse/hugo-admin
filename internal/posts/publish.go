@@ -3,6 +3,8 @@ package posts
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +37,18 @@ func withFileLock(path string, fn func() (bool, string)) (bool, string) {
 	return fn()
 }
 
+func parseDraft(value any) (bool, bool) {
+	switch v := value.(type) {
+	case bool:
+		return v, true
+	case string:
+		draft, err := strconv.ParseBool(strings.TrimSpace(v))
+		return draft, err == nil
+	default:
+		return false, false
+	}
+}
+
 // PublishArticle 对齐 publish_article：draft true → false，无 publishDate
 // 则补东八区时间；已发布返回"文章已经发布"。
 func PublishArticle(contentDir, filePath string) (bool, string, string) {
@@ -60,7 +74,7 @@ func PublishArticle(contentDir, filePath string) (bool, string, string) {
 			// 形似 +++ 但无合法 frontmatter：明确报错而非误导性的"已发布"
 			return false, "发布失败: 文件没有合法的 frontmatter"
 		}
-		draft, _ := doc.Metadata["draft"].(bool)
+		draft, _ := parseDraft(doc.Metadata["draft"])
 		if !draft {
 			return false, "文章已经发布"
 		}
@@ -132,7 +146,7 @@ func GetPublishStatus(contentDir, filePath string) map[string]any {
 	}
 
 	isDraft := true
-	if v, ok := doc.Metadata["draft"].(bool); ok {
+	if v, ok := parseDraft(doc.Metadata["draft"]); ok {
 		isDraft = v
 	}
 	publishErrors := []string{}
