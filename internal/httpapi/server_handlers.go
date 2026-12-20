@@ -96,6 +96,37 @@ func (s *Server) runTranslateHook() {
 	}()
 }
 
+// syncedPostPath 计算发布后 sync-posts.sh 会把新建文章目录同步到的软链接
+// 相对路径（对齐 scripts/sync-posts.sh 的命名规则）。仅对
+// post/<date>-<slug>/index.md 形式的新建文章生效；其他形式返回空串，
+// 前端据此保持原路径。发布钩子异步移动目录后，前端改用此路径加载，
+// 避免用已被移走的旧目录路径读取而报“加载文件失败”。
+func syncedPostPath(filePath string) string {
+	if !strings.HasPrefix(filePath, "post/") || !strings.HasSuffix(filePath, "/index.md") {
+		return ""
+	}
+	name := strings.TrimSuffix(strings.TrimPrefix(filePath, "post/"), "/index.md")
+	if strings.Contains(name, "/") {
+		return "" // 仅处理 post/ 直属目录
+	}
+	rest := name
+	if len(rest) >= 11 && rest[4] == '-' && rest[7] == '-' && rest[10] == '-' {
+		rest = rest[11:] // 去掉 YYYY-MM-DD-
+	}
+	lang := "zh-cn"
+	switch {
+	case strings.HasPrefix(rest, "zh-cn-"):
+		rest = rest[len("zh-cn-"):]
+	case strings.HasPrefix(rest, "en-"):
+		lang = "en"
+		rest = rest[len("en-"):]
+	}
+	if rest == "" {
+		return ""
+	}
+	return "post/" + lang + "--" + rest + ".md"
+}
+
 // extractTranslateError 从翻译脚本输出中提取简洁的报错信息。
 func extractTranslateError(out string) string {
 	for _, line := range strings.Split(out, "\n") {
@@ -171,6 +202,7 @@ func (s *Server) handleArticlePublish(w http.ResponseWriter, r *http.Request) {
 			"message":              message,
 			"operation_id":         operationID,
 			"article_path":         filePath,
+			"new_path":             syncedPostPath(filePath),
 			"draft_status_changed": true,
 			"published_at":         time.Now().Format("2006-01-02T15:04:05.999999") + "Z",
 		})
